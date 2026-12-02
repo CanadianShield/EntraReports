@@ -101,7 +101,10 @@
     .filter .multi-filter-option { display: flex; align-items: center; gap: 8px; border-radius: .375rem; padding: 5px 4px; color: var(--cp-text); cursor: pointer; font-size: 12px; font-weight: 500; }
     .multi-filter-option:hover { background: var(--cp-bg-elevated); }
     .multi-filter-option input { margin: 0; accent-color: var(--cp-accent); }
-    .filter select[multiple] { min-width: 175px; min-height: 94px; padding: 5px 8px; }
+    .filter-group { flex: 1 1 100%; border: 1px solid var(--cp-border-strong); border-radius: .75rem; background: var(--cp-surface-soft); padding: 9px 12px; }
+    .filter-group summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
+    .filter-group[open] summary { margin-bottom: 9px; }
+    .filter-group-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--cp-border); }
     .toggle { display: flex; align-items: center; gap: 7px; min-height: 37px; color: var(--cp-text); font-weight: 600; }
     .toggle input { accent-color: var(--cp-accent); }
     .button { min-height: 37px; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface-soft); color: var(--cp-text); padding: 8px 12px; font-weight: 650; }
@@ -186,6 +189,23 @@
       <div class="filter"><span class="filter-label">Department</span><details class="multi-filter" id="departmentFilter"><summary id="departmentFilterSummary" data-filter-name="Department" aria-label="Department: All departments">All departments</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="departmentFilterOptions"></div></div></details></div>
       <label class="toggle"><input id="includeNonCapableFilter" type="checkbox"> <span>Include non-MFA-capable users</span></label>
       <button id="clearFiltersButton" class="button" type="button">Clear all filters</button>
+      <details class="filter-group">
+        <summary>Filter by MFA Registration</summary>
+        <div class="filter-group-content">
+          <label class="toggle"><input id="telephonyOnlyFilter" type="checkbox"> <span>Users with only telephony methods</span></label>
+          <label class="toggle"><input id="telephonyAndOtherNonPlatformFilter" type="checkbox"> <span>Users with telephony and other non-platform methods</span></label>
+          <label class="toggle"><input id="telephonyPlatformMethodsFilter" type="checkbox"> <span>Users with telephony and platform methods</span></label>
+          <label class="toggle"><input id="platformCredentialOnlyFilter" type="checkbox"> <span>Users with platform credentials only</span></label>
+          <label class="toggle"><input id="softwareOtpFilter" type="checkbox"> <span>Users with Software OATH but no Microsoft Authenticator</span></label>
+          <label class="toggle"><input id="employeeAttributesNoMfaMethodsFilter" type="checkbox"> <span>Users with employee attributes but no MFA methods</span></label>
+        </div>
+      </details>
+      <details class="filter-group">
+        <summary>Filter by MFA usage</summary>
+        <div class="filter-group-content">
+          <label class="toggle"><input id="smsReadyFilter" type="checkbox" disabled> <span id="smsFilterLabel">SMS sign-in filter temporarily disabled</span></label>
+        </div>
+      </details>
     </section>
 
     <section class="grid-two">
@@ -259,12 +279,20 @@
       {title:"External Methods", methods:["External authentication method (EAM)"]}
     ];
     const PHONE_METHODS = new Set(["Mobile phone (SMS or voice call)","Alternate mobile phone","Office phone (voice call)"]);
+    const REGISTERED_PHONE_METHODS = PHONE_METHODS;
+    const PLATFORM_CREDENTIAL_METHODS = new Set(["Platform credential: Windows Hello for Business","Platform credential: MacOS"]);
+    const AUTHENTICATOR_PUSH_METHOD = "Microsoft Authenticator push notification";
+    const SOFTWARE_OATH_METHOD = "Software OATH token";
+    const SIGNIN_LOGS_COLLECTED = false;
     const ALTERNATIVE_METHODS = new Set([
       "Passkey: Device-bound on FIDO2 security key","Passkey: Device-bound on Microsoft Authenticator",
       "Passkey: Device-bound on Windows Hello","Passkey: Synced","Platform credential: Windows Hello for Business",
       "Platform credential: MacOS","Microsoft Authenticator push notification","Microsoft Authenticator phone sign-in",
       "Software OATH token","Hardware OATH token","External authentication method (EAM)"
     ]);
+    const hasJobInfo = user =>
+      [user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType]
+        .some(value => String(value ?? "").trim().length > 0);
     const html = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
     const distinct = values => [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b));
 
@@ -363,11 +391,32 @@
       const departmentOptions = getSelectedFilterOptions("departmentFilter");
       const includeNonCapable = document.getElementById("includeNonCapableFilter").checked;
       const query = document.getElementById("searchBox").value.trim().toLowerCase();
+      const telephonyOnly = document.getElementById("telephonyOnlyFilter").checked;
+      const telephonyAndOtherNonPlatform = document.getElementById("telephonyAndOtherNonPlatformFilter").checked;
+      const telephonyAndPlatformMethods = document.getElementById("telephonyPlatformMethodsFilter").checked;
+      const platformCredentialOnly = document.getElementById("platformCredentialOnlyFilter").checked;
+      const softwareOathWithoutAuthenticatorPush = document.getElementById("softwareOtpFilter").checked;
+      const employeeAttributesWithoutMfaMethods = document.getElementById("employeeAttributesNoMfaMethodsFilter").checked;
       return USERS.filter(user => {
         const matchesType = type === "all" || user.userType === type;
         const matchesCapability = includeNonCapable || user.mfaCapable === true;
+        const methods = user.methods || [];
+        const telephonyOnlyMatch = !telephonyOnly || (methods.length > 0 && methods.every(method => REGISTERED_PHONE_METHODS.has(method)));
+        const telephonyAndOtherNonPlatformMatch = !telephonyAndOtherNonPlatform ||
+          (methods.some(method => REGISTERED_PHONE_METHODS.has(method)) &&
+            methods.some(method => !REGISTERED_PHONE_METHODS.has(method) && !PLATFORM_CREDENTIAL_METHODS.has(method)));
+        const telephonyAndPlatformMethodsMatch = !telephonyAndPlatformMethods ||
+          (methods.some(method => REGISTERED_PHONE_METHODS.has(method)) && methods.some(method => PLATFORM_CREDENTIAL_METHODS.has(method)));
+        const platformCredentialOnlyMatch = !platformCredentialOnly ||
+          (methods.length > 0 && methods.every(method => PLATFORM_CREDENTIAL_METHODS.has(method)));
+        const softwareOathMatch = !softwareOathWithoutAuthenticatorPush ||
+          (methods.includes(SOFTWARE_OATH_METHOD) && !methods.includes(AUTHENTICATOR_PUSH_METHOD));
+        const employeeAttributesWithoutMfaMethodsMatch = !employeeAttributesWithoutMfaMethods ||
+          (hasJobInfo(user) && methods.length === 0);
         const searchable = [user.displayName,user.userPrincipalName,user.company,user.jobTitle,user.department,user.officeLocation,user.employeeType,user.userType,...user.methods].join(" ").toLowerCase();
-        return matchesType && matchesCapability &&
+        return matchesType && matchesCapability && telephonyOnlyMatch &&
+          telephonyAndOtherNonPlatformMatch && telephonyAndPlatformMethodsMatch &&
+          platformCredentialOnlyMatch && softwareOathMatch && employeeAttributesWithoutMfaMethodsMatch &&
           matchesSelectedOptions(user.company,companyOptions) &&
           matchesSelectedOptions(user.officeLocation,officeOptions) &&
           matchesSelectedOptions(user.department,departmentOptions) &&
@@ -455,9 +504,13 @@
     populateMultiFilter("companyFilter","company","No company info","All companies");
     populateMultiFilter("officeFilter","officeLocation","No office location","All offices");
     populateMultiFilter("departmentFilter","department","No department","All departments");
+    if (!SIGNIN_LOGS_COLLECTED) {
+      document.getElementById("smsReadyFilter").disabled = true;
+      document.getElementById("smsFilterLabel").textContent = "SMS sign-in filter temporarily disabled";
+    }
     document.addEventListener("click",closeMultiFiltersOnOutsideClick);
     document.addEventListener("keydown",closeMultiFilterOnEscape);
-    ["typeFilter","includeNonCapableFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
+    ["typeFilter","includeNonCapableFilter","smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
     document.getElementById("searchBox").addEventListener("input",render);
     document.getElementById("clearFiltersButton").addEventListener("click",() => {
       document.getElementById("typeFilter").value = "Member";
@@ -465,6 +518,9 @@
       clearMultiFilter("officeFilter","All offices");
       clearMultiFilter("departmentFilter","All departments");
       document.getElementById("includeNonCapableFilter").checked = false;
+      ["smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => {
+        document.getElementById(id).checked = false;
+      });
       document.getElementById("searchBox").value = "";
       document.querySelectorAll(".multi-filter").forEach(filter => { filter.open = false; });
       render();
