@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Fictional preview of the Entra MFA security report.">
+  <title>MFA Registration &amp; Sign-in Report - Mockup</title>
+  <script>
+    (() => {
+      const param = new URLSearchParams(window.location.search).get("clawpilotTheme");
+      const theme =
+        param || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <style>
+    :root {
+      color-scheme: light;
+      --cp-bg: #f7f4ef;
+      --cp-bg-elevated: #fcfbf8;
+      --cp-surface: #ffffff;
+      --cp-surface-soft: #f5f5f5;
+      --cp-border: #dedede;
+      --cp-border-strong: #919191;
+      --cp-text: #242424;
+      --cp-text-muted: #5c5c5c;
+      --cp-text-soft: #6f6f6f;
+      --cp-accent: #b11f4b;
+      --cp-accent-hover: #9a1a41;
+      --cp-accent-soft: rgba(177, 31, 75, 0.08);
+      --cp-accent-fg: #ffffff;
+      --cp-success: #16a34a;
+      --cp-danger: #dc2626;
+      --cp-warning: #f59e0b;
+      --cp-link: #0078d4;
+      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+      --cp-overlay: rgba(255, 255, 255, 0.8);
+      --cp-panel: rgba(255, 255, 255, 0.86);
+      --cp-panel-strong: rgba(255, 255, 255, 0.96);
+      --cp-sheen: rgba(255, 255, 255, 0.55);
+      --cp-highlight: rgba(177, 31, 75, 0.12);
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --cp-bg: #3d3b3a;
+      --cp-bg-elevated: #343231;
+      --cp-surface: #292929;
+      --cp-surface-soft: #2e2e2e;
+      --cp-border: #474747;
+      --cp-border-strong: #5f5f5f;
+      --cp-text: #dedede;
+      --cp-text-muted: #919191;
+      --cp-text-soft: #b0b0b0;
+      --cp-accent: #fd8ea1;
+      --cp-accent-hover: #fb7b91;
+      --cp-accent-soft: rgba(253, 142, 161, 0.14);
+      --cp-accent-fg: #1a1a1a;
+      --cp-success: #4ade80;
+      --cp-danger: #f87171;
+      --cp-warning: #fbbf24;
+      --cp-link: #4da6ff;
+      --cp-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+      --cp-overlay: rgba(41, 41, 41, 0.88);
+      --cp-panel: rgba(41, 41, 41, 0.72);
+      --cp-panel-strong: rgba(41, 41, 41, 0.96);
+      --cp-sheen: rgba(255, 255, 255, 0.04);
+      --cp-highlight: rgba(253, 142, 161, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--cp-bg);
+      color: var(--cp-text);
+      font: 14px/1.5 "Segoe UI", Aptos, Calibri, -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .page { max-width: 1440px; margin: 0 auto; padding: 28px 32px 44px; }
+    .topbar { display: flex; justify-content: space-between; gap: 18px; margin-bottom: 18px; }
+    .eyebrow { color: var(--cp-accent); font-size: 11px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 5px 0 4px; font-size: clamp(24px, 3vw, 32px); line-height: 1.2; letter-spacing: -.025em; }
+    h2 { margin: 0; font-size: 16px; }
+    .subtitle, .description { margin: 0; color: var(--cp-text-muted); }
+    .header-meta { display: grid; justify-items: end; gap: 7px; color: var(--cp-text-muted); font-size: 12px; }
+    .mock-banner { padding: 10px 13px; margin-bottom: 14px; border: 1px solid var(--cp-accent); border-radius: .625rem; background: var(--cp-accent-soft); color: var(--cp-text); }
+    .mock-banner strong { color: var(--cp-accent); }
+    .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: 16px; background: var(--cp-surface); }
+    .filter { display: grid; gap: 4px; }
+    .filter label { color: var(--cp-text-muted); font-size: 11px; font-weight: 700; }
+    select, input[type="search"] { min-width: 145px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); padding: 8px 10px; }
+    .toggle { display: flex; align-items: center; gap: 7px; min-height: 37px; color: var(--cp-text); font-weight: 600; }
+    .toggle input { accent-color: var(--cp-accent); }
+    .button { min-height: 37px; border: 1px solid var(--cp-border-strong); border-radius: .625rem; background: var(--cp-surface-soft); color: var(--cp-text); padding: 8px 12px; font-weight: 650; }
+    .button.primary { border-color: var(--cp-accent); background: var(--cp-accent); color: var(--cp-accent-fg); }
+    .button.primary:hover { background: var(--cp-accent-hover); }
+    .button:disabled { cursor: not-allowed; opacity: .6; }
+    .card { min-width: 0; border: 1px solid var(--cp-border); border-radius: 16px; background: var(--cp-surface); box-shadow: 0 0 2px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.14); }
+    .panel { padding: 18px 20px; }
+    .panel-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
+    .description { margin-top: 3px; font-size: 12px; }
+    .grid-two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, .8fr); gap: 16px; margin-bottom: 16px; }
+    .method-groups { display: grid; gap: 14px; }
+    .method-group { display: grid; gap: 8px; }
+    .method-group-title { margin: 0; padding-left: 9px; border-left: 3px solid var(--cp-accent); color: var(--cp-accent); font-size: 13px; }
+    .method-row { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(90px, 1.4fr) 40px; align-items: center; gap: 10px; }
+    .method-name { font-weight: 600; }
+    .bar-track { height: 9px; overflow: hidden; border-radius: 99px; background: var(--cp-surface-soft); }
+    .bar-fill { height: 100%; border-radius: inherit; background: var(--cp-accent); }
+    .count { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .small-note, .secondary { color: var(--cp-text-muted); font-size: 11px; }
+    .passkey-split { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-bottom: 14px; }
+    .split-box { padding: 11px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); }
+    .split-number { display: block; font-size: 23px; font-weight: 750; line-height: 1.1; }
+    .split-label { display: block; margin-top: 4px; color: var(--cp-text-muted); font-size: 11px; }
+    .metrics { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--cp-border); }
+    .metric-label { color: var(--cp-text-muted); }
+    .metric-value { font-weight: 700; }
+    .callout { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 13px 15px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-accent-soft); }
+    .callout-title { font-weight: 700; }
+    .callout-copy { color: var(--cp-text-muted); font-size: 12px; }
+    .callout-value { color: var(--cp-accent); font-size: 21px; font-weight: 750; }
+    .table-panel { padding-top: 17px; overflow: hidden; }
+    .table-head { display: flex; justify-content: space-between; gap: 12px; padding: 0 18px 13px; }
+    .table-actions { display: flex; align-items: center; gap: 8px; }
+    .table-actions input { width: min(340px, 30vw); }
+    .table-scroll { overflow-x: auto; border-top: 1px solid var(--cp-border); }
+    table { width: 100%; min-width: 1250px; border-collapse: collapse; text-align: left; }
+    th { padding: 10px 11px; background: var(--cp-surface-soft); color: var(--cp-text-muted); font-size: 10px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+    th:first-child, td:first-child { padding-left: 18px; }
+    td { padding: 11px; border-top: 1px solid var(--cp-border); vertical-align: top; }
+    tbody tr:hover { background: var(--cp-bg-elevated); }
+    .person-name { font-weight: 700; white-space: nowrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 270px; }
+    .chip { display: inline-flex; border: 1px solid var(--cp-border); border-radius: 999px; background: var(--cp-bg-elevated); padding: 2px 7px; color: var(--cp-text-muted); font-size: 10px; white-space: nowrap; }
+    .chip.passkey { border-color: var(--cp-success); color: var(--cp-success); }
+    .status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 650; white-space: nowrap; }
+    .status::before { width: 6px; height: 6px; border-radius: 50%; background: var(--cp-success); content: ""; }
+    .status.no::before { background: var(--cp-text-soft); }
+    .empty { padding: 24px; color: var(--cp-text-muted); text-align: center; }
+    .footer { display: flex; justify-content: space-between; gap: 10px; padding: 10px 18px; color: var(--cp-text-muted); font-size: 11px; }
+    .footnote { margin: 12px 2px 0; color: var(--cp-text-soft); font-size: 11px; }
+    @media (max-width: 980px) { .grid-two { grid-template-columns: 1fr; } }
+    @media (max-width: 650px) {
+      .page { padding: 20px 14px 30px; }
+      .topbar { display: block; }
+      .header-meta { justify-items: start; margin-top: 12px; }
+      .panel { padding: 15px; }
+      .passkey-split { grid-template-columns: 1fr; }
+      .table-head { display: block; }
+      .table-actions { display: grid; grid-template-columns: 1fr; margin-top: 10px; }
+      .table-actions input, .table-actions button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">Identity &amp; access · workforce security</div>
+        <h1>MFA registration &amp; sign-in</h1>
+        <p class="subtitle">MFA registration, successful MFA-required sign-ins, and workforce attributes.</p>
+      </div>
+      <div class="header-meta"><strong>Microsoft Graph snapshot</strong><span>Generated <span id="generatedAt"></span></span></div>
+    </header>
+
+    <div class="mock-banner"><strong>Mock data only.</strong> Names, accounts, organizations, and factor registrations below are invented for layout preview.</div>
+
+    <section class="filterbar" aria-label="Report filters">
+      <div class="filter"><label for="typeFilter">Account type</label><select id="typeFilter"><option value="all">Members and guests</option><option value="Member" selected>Members only</option><option value="Guest">Guests only</option></select></div>
+      <div class="filter"><label for="companyFilter">Company</label><select id="companyFilter"><option value="">All companies</option></select></div>
+      <div class="filter"><label for="officeFilter">Office location</label><select id="officeFilter"><option value="">All offices</option></select></div>
+      <div class="filter"><label for="departmentFilter">Department</label><select id="departmentFilter"><option value="">All departments</option></select></div>
+      <label class="toggle"><input id="includeNonCapableFilter" type="checkbox"> <span>Include non-MFA-capable users</span></label>
+      <button id="clearFiltersButton" class="button" type="button">Clear all filters</button>
+    </section>
+
+    <section class="grid-two">
+      <article class="card panel">
+        <div class="panel-head"><div><h2>Registered authentication methods</h2><p class="description">Unique users per registered method in the selected view.</p></div></div>
+        <div id="registrationChart"></div>
+      </article>
+      <article class="card panel">
+        <div class="panel-head"><div><h2>Passkeys &amp; phone factors</h2><p class="description">Registration summary for users in the selected view.</p></div></div>
+        <div id="passkeySummary"></div>
+      </article>
+    </section>
+
+    <section class="card panel" style="margin-bottom:16px">
+      <div class="panel-head"><div><h2>Methods used to sign in</h2><p class="description">Sign-in log retrieval is temporarily disabled in this script version.</p></div><span class="small-note">Not collected</span></div>
+      <div class="empty">Sign-in activity and SMS sign-in usage are not included in this mockup.</div>
+    </section>
+
+    <section class="callout">
+      <div><div class="callout-title">SMS sign-in users with an authenticator or passkey</div><div class="callout-copy">Sign-in log retrieval is paused; usage cannot be calculated.</div></div>
+      <div class="callout-value">Not collected</div>
+    </section>
+
+    <section class="card table-panel">
+      <div class="table-head">
+        <div><h2>User detail</h2><p class="description">Enabled accounts only. Employment attributes, authentication status, and registered factors.</p></div>
+        <div class="table-actions">
+          <input id="searchBox" type="search" aria-label="Search users" placeholder="Search name, UPN, role, company…">
+          <button id="exportCsvButton" class="button primary" type="button">Export CSV</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th>User</th><th>User type</th><th>Company</th><th>Job title</th><th>Department</th>
+            <th>Office</th><th>Employee type</th><th>MFA status</th><th>Registered factors</th>
+            <th>Passkey</th><th>Recent MFA sign-in</th>
+          </tr></thead>
+          <tbody id="userRows"></tbody>
+        </table>
+      </div>
+      <div class="footer"><span id="rowCount"></span><span>Sign-in log collection paused</span></div>
+    </section>
+    <p class="footnote">Fictional sample records only. The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in log collection is paused in the source script. Store real reports securely.</p>
+  </main>
+
+  <script>
+    const USERS = [
+      {id:"mock-001",displayName:"Morgan Chen",userPrincipalName:"morgan.chen@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"Security Engineer",department:"Engineering",officeLocation:"Seattle",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Passkey: Device-bound on Windows Hello","Microsoft Authenticator push notification","Mobile phone (SMS or voice call)"],hasPasskey:true},
+      {id:"mock-002",displayName:"Avery Patel",userPrincipalName:"avery.patel@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"Product Manager",department:"Product",officeLocation:"Seattle",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Passkey: Synced","Microsoft Authenticator phone sign-in"],hasPasskey:true},
+      {id:"mock-003",displayName:"Jordan Rivera",userPrincipalName:"jordan.rivera@fabrikam.example",userType:"Member",company:"Fabrikam Works",jobTitle:"Finance Analyst",department:"Finance",officeLocation:"Austin",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Microsoft Authenticator push notification","Software OATH token"],hasPasskey:false},
+      {id:"mock-004",displayName:"Taylor Kim",userPrincipalName:"taylor.kim@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"IT Administrator",department:"IT",officeLocation:"Toronto",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Platform credential: Windows Hello for Business","Mobile phone (SMS or voice call)","Office phone (voice call)"],hasPasskey:false},
+      {id:"mock-005",displayName:"Casey Nguyen",userPrincipalName:"casey.nguyen@contoso.example",userType:"Member",company:"Contoso Field",jobTitle:"Operations Lead",department:"Operations",officeLocation:"Denver",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Passkey: Device-bound on FIDO2 security key","Microsoft Authenticator push notification"],hasPasskey:true},
+      {id:"mock-006",displayName:"Riley Brooks",userPrincipalName:"riley.brooks@fabrikam.example",userType:"Member",company:"Fabrikam Works",jobTitle:"Recruiter",department:"People",officeLocation:"Austin",employeeType:"Employee",accountEnabled:true,mfaCapable:false,mfaRegistered:false,methods:[],hasPasskey:false},
+      {id:"mock-007",displayName:"Quinn Foster",userPrincipalName:"quinn.foster@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"Support Specialist",department:"IT",officeLocation:"Toronto",employeeType:"Contractor",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Mobile phone (SMS or voice call)"],hasPasskey:false},
+      {id:"mock-008",displayName:"Skylar Davis",userPrincipalName:"skylar.davis@contoso.example",userType:"Member",company:"Contoso Field",jobTitle:"Data Analyst",department:"Engineering",officeLocation:"Denver",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Passkey: Device-bound on Microsoft Authenticator","Microsoft Authenticator push notification","Software OATH token"],hasPasskey:true},
+      {id:"mock-009",displayName:"Jamie Park",userPrincipalName:"jamie.park@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"Designer",department:"Product",officeLocation:"Seattle",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Microsoft Authenticator push notification","Alternate mobile phone"],hasPasskey:false},
+      {id:"mock-010",displayName:"Alex Morgan",userPrincipalName:"alex.morgan@fabrikam.example",userType:"Member",company:"Fabrikam Works",jobTitle:"Legal Counsel",department:"Legal",officeLocation:"Austin",employeeType:"Employee",accountEnabled:true,mfaCapable:null,mfaRegistered:null,methods:[],hasPasskey:false},
+      {id:"mock-011",displayName:"Emerson Lee",userPrincipalName:"emerson.lee@contoso.example",userType:"Member",company:"Contoso Field",jobTitle:"Field Technician",department:"Operations",officeLocation:"Denver",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Hardware OATH token","Office phone (voice call)"],hasPasskey:false},
+      {id:"mock-012",displayName:"Dakota Ellis",userPrincipalName:"dakota.ellis@northwind.example",userType:"Member",company:"Northwind Labs",jobTitle:"Cloud Architect",department:"Engineering",officeLocation:"Toronto",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Passkey: Synced","Platform credential: Windows Hello for Business"],hasPasskey:true},
+      {id:"mock-013",displayName:"Robin Taylor",userPrincipalName:"robin.taylor@partner.example",userType:"Guest",company:"Partner Co",jobTitle:"Project Consultant",department:"Delivery",officeLocation:"Remote",employeeType:"Guest",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["External authentication method (EAM)","Mobile phone (SMS or voice call)"],hasPasskey:false},
+      {id:"mock-014",displayName:"Harper Scott",userPrincipalName:"harper.scott@partner.example",userType:"Guest",company:"Partner Co",jobTitle:"Design Consultant",department:"Product",officeLocation:"Remote",employeeType:"Guest",accountEnabled:true,mfaCapable:false,mfaRegistered:false,methods:[],hasPasskey:false},
+      {id:"mock-015",displayName:"Reese Adams",userPrincipalName:"reese.adams@fabrikam.example",userType:"Member",company:"Fabrikam Works",jobTitle:"Accountant",department:"Finance",officeLocation:"Austin",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Microsoft Authenticator push notification","Mobile phone (SMS or voice call)","Software OATH token"],hasPasskey:false}
+    ];
+    const METHOD_GROUPS = [
+      {title:"Passkeys", methods:["Passkey: Device-bound on FIDO2 security key","Passkey: Device-bound on Microsoft Authenticator","Passkey: Device-bound on Windows Hello","Passkey: Synced"]},
+      {title:"Platform Credentials", methods:["Platform credential: Windows Hello for Business","Platform credential: MacOS"]},
+      {title:"Microsoft Authenticator", methods:["Microsoft Authenticator push notification","Microsoft Authenticator phone sign-in"]},
+      {title:"OATH Tokens", methods:["Software OATH token","Hardware OATH token"]},
+      {title:"Telephony-based Methods", methods:["Mobile phone (SMS or voice call)","Alternate mobile phone","Office phone (voice call)"]},
+      {title:"External Methods", methods:["External authentication method (EAM)"]}
+    ];
+    const PHONE_METHODS = new Set(["Mobile phone (SMS or voice call)","Alternate mobile phone","Office phone (voice call)"]);
+    const ALTERNATIVE_METHODS = new Set([
+      "Passkey: Device-bound on FIDO2 security key","Passkey: Device-bound on Microsoft Authenticator",
+      "Passkey: Device-bound on Windows Hello","Passkey: Synced","Platform credential: Windows Hello for Business",
+      "Platform credential: MacOS","Microsoft Authenticator push notification","Microsoft Authenticator phone sign-in",
+      "Software OATH token","Hardware OATH token","External authentication method (EAM)"
+    ]);
+    const html = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+    const distinct = values => [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b));
+
+    function populateFilter(id, key) {
+      const select = document.getElementById(id);
+      distinct(USERS.map(user => user[key])).forEach(value => {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = value;
+        select.append(option);
+      });
+    }
+    function filteredUsers() {
+      const type = document.getElementById("typeFilter").value;
+      const company = document.getElementById("companyFilter").value;
+      const office = document.getElementById("officeFilter").value;
+      const department = document.getElementById("departmentFilter").value;
+      const includeNonCapable = document.getElementById("includeNonCapableFilter").checked;
+      const query = document.getElementById("searchBox").value.trim().toLowerCase();
+      return USERS.filter(user => {
+        const matchesType = type === "all" || user.userType === type;
+        const matchesCapability = includeNonCapable || user.mfaCapable === true;
+        const searchable = [user.displayName,user.userPrincipalName,user.company,user.jobTitle,user.department,user.officeLocation,user.employeeType,user.userType,...user.methods].join(" ").toLowerCase();
+        return matchesType && matchesCapability &&
+          (!company || user.company === company) &&
+          (!office || user.officeLocation === office) &&
+          (!department || user.department === department) &&
+          searchable.includes(query);
+      }).sort((a,b) => a.displayName.localeCompare(b.displayName));
+    }
+    function status(yes, label) {
+      return `<span class="status ${yes ? "" : "no"}">${html(label)}</span>`;
+    }
+    function render() {
+      const users = filteredUsers();
+      const methodCounts = METHOD_GROUPS.flatMap(group => group.methods.map(method => [method,users.filter(user => user.methods.includes(method)).length]));
+      const maxMethod = Math.max(1,...methodCounts.map(([,count]) => count));
+      document.getElementById("registrationChart").innerHTML = users.length
+        ? `<div class="method-groups">${METHOD_GROUPS.map(group => {
+            const rows = group.methods.map(method => {
+              const count = methodCounts.find(([name]) => name === method)[1];
+              return `<div class="method-row"><span class="method-name">${html(method)}</span><div class="bar-track"><div class="bar-fill" style="width:${count ? Math.max(3,Math.round(count / maxMethod * 100)) : 0}%"></div></div><span class="count">${count}</span></div>`;
+            }).join("");
+            return `<section class="method-group"><h3 class="method-group-title">${html(group.title)}</h3>${rows}</section>`;
+          }).join("")}</div><p class="small-note">Users can have multiple factors. Counts are unique users per method.</p>`
+        : `<div class="empty">No users match the selected filters.</div>`;
+
+      const passkeys = users.filter(user => user.hasPasskey).length;
+      const phoneUsers = users.filter(user => user.methods.some(method => PHONE_METHODS.has(method)));
+      const withAlternative = phoneUsers.filter(user => user.methods.some(method => ALTERNATIVE_METHODS.has(method))).length;
+      const jobInfo = users.filter(user => [user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType].some(Boolean)).length;
+      const capable = users.filter(user => user.mfaCapable === true).length;
+      const unavailable = users.filter(user => user.mfaCapable === null).length;
+      document.getElementById("passkeySummary").innerHTML = `
+        <div class="passkey-split">
+          <div class="split-box"><span class="split-number">${users.length}</span><span class="split-label">Total enabled accounts</span></div>
+          <div class="split-box"><span class="split-number">${jobInfo}</span><span class="split-label">Accounts with job info</span></div>
+          <div class="split-box"><span class="split-number">${capable}</span><span class="split-label">MFA-capable users</span></div>
+          <div class="split-box"><span class="split-number">${passkeys}</span><span class="split-label">Passkey registered</span></div>
+          <div class="split-box"><span class="split-number">${users.length - passkeys}</span><span class="split-label">No passkey registered</span></div>
+          <div class="split-box"><span class="split-number">${unavailable}</span><span class="split-label">Registration data unavailable</span></div>
+        </div>
+        <div class="metrics">
+          <span class="metric-label">Mobile phone registered (SMS/voice eligible)</span><span class="metric-value">${users.filter(user => user.methods.some(method => ["Mobile phone (SMS or voice call)","Alternate mobile phone"].includes(method))).length}</span>
+          <span class="metric-label">Office phone registered (voice)</span><span class="metric-value">${users.filter(user => user.methods.includes("Office phone (voice call)")).length}</span>
+          <span class="metric-label">Phone-factor users with another usable method</span><span class="metric-value">${withAlternative}</span>
+          <span class="metric-label">Phone-factor users without another usable method</span><span class="metric-value">${phoneUsers.length - withAlternative}</span>
+          <span class="metric-label">Users who signed in with SMS</span><span class="metric-value">—</span>
+          <span class="metric-label">SMS users with authenticator or passkey</span><span class="metric-value">—</span>
+        </div>`;
+
+      document.getElementById("userRows").innerHTML = users.length ? users.map(user => {
+        const factors = user.methods.length
+          ? `<div class="chips">${user.methods.map(method => `<span class="chip ${method.startsWith("Passkey:") ? "passkey" : ""}">${html(method)}</span>`).join("")}</div>`
+          : `<span class="secondary">${user.mfaCapable === null ? "Not reported" : "No factors listed"}</span>`;
+        const mfaStatus = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
+        const passkeyStatus = user.mfaCapable === null ? "Unknown" : user.hasPasskey ? "Yes" : "No";
+        return `<tr>
+          <td><div class="person-name">${html(user.displayName)}</div><div class="secondary">${html(user.userPrincipalName)}</div></td>
+          <td>${html(user.userType)}</td><td>${html(user.company || "—")}</td><td>${html(user.jobTitle || "—")}</td>
+          <td>${html(user.department || "—")}</td><td>${html(user.officeLocation || "—")}</td><td>${html(user.employeeType || "—")}</td>
+          <td>${status(user.mfaRegistered === true,mfaStatus)}</td><td>${factors}</td>
+          <td>${status(user.hasPasskey,passkeyStatus)}</td><td><span class="secondary">Not collected</span></td>
+        </tr>`;
+      }).join("") : `<tr><td class="empty" colspan="11">No users match the selected filters.</td></tr>`;
+      document.getElementById("rowCount").textContent = `Showing ${users.length} users`;
+    }
+    function exportCsv() {
+      const headers = ["Display name","User principal name","User type","Account","Company","Job title","Department","Office location","Employee type","MFA status","Registered factors","Passkey","Recent MFA sign-in"];
+      const cell = value => {
+        const text = String(value ?? "");
+        const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+        return `"${safe.replace(/"/g,'""')}"`;
+      };
+      const rows = filteredUsers().map(user => [
+        user.displayName,user.userPrincipalName,user.userType,"Enabled",user.company,user.jobTitle,user.department,
+        user.officeLocation,user.employeeType,user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported",
+        user.methods.join("; "),user.hasPasskey ? "Yes" : "No","Not collected"
+      ]);
+      const csv = [headers,...rows].map(row => row.map(cell).join(",")).join("\r\n");
+      const url = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `mfa-mockup-${new Date().toISOString().slice(0,10)}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    }
+    document.getElementById("generatedAt").textContent = new Date().toLocaleString();
+    populateFilter("companyFilter","company");
+    populateFilter("officeFilter","officeLocation");
+    populateFilter("departmentFilter","department");
+    ["typeFilter","companyFilter","officeFilter","departmentFilter","includeNonCapableFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
+    document.getElementById("searchBox").addEventListener("input",render);
+    document.getElementById("clearFiltersButton").addEventListener("click",() => {
+      document.getElementById("typeFilter").value = "Member";
+      ["companyFilter","officeFilter","departmentFilter"].forEach(id => document.getElementById(id).value = "");
+      document.getElementById("includeNonCapableFilter").checked = false;
+      document.getElementById("searchBox").value = "";
+      render();
+    });
+    document.getElementById("exportCsvButton").addEventListener("click",exportCsv);
+    render();
+  </script>
+</body>
+</html>
