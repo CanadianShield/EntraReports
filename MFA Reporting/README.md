@@ -1,6 +1,8 @@
-Generate MFA Security Report
+## Generate MFA Security Report
 
 Creates a standalone HTML report of enabled Microsoft Entra users and their MFA registrations. The script reads user profiles (including jobe related data) and authentication-method registration details from Microsoft Graph, joins the records by user ID, and generates a report with filters, registration summaries, and CSV export.
+
+The company, office location, and department dropdowns support multiple selections with checkboxes. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included.
 
 ## Requirements
 

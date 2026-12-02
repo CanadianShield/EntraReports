@@ -423,11 +423,24 @@ $html = @'
     .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: 16px; background: var(--cp-surface); }
     .filter { display: grid; gap: 4px; }
     .filter label { color: var(--cp-text-muted); font-size: 11px; font-weight: 700; }
+    .filter-label { color: var(--cp-text-muted); font-size: 11px; font-weight: 700; }
     .filter-group { flex: 1 1 100%; border: 1px solid var(--cp-border-strong); border-radius: .75rem; background: var(--cp-surface-soft); padding: 9px 12px; }
     .filter-group summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
     .filter-group[open] summary { margin-bottom: 9px; }
     .filter-group-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--cp-border); }
     select, input[type="search"] { min-width: 145px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); padding: 8px 10px; }
+    .multi-filter { position: relative; min-width: 175px; }
+    .multi-filter summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 37px; padding: 8px 10px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); cursor: pointer; list-style: none; }
+    .multi-filter summary::-webkit-details-marker { display: none; }
+    .multi-filter summary::after { width: 7px; height: 7px; margin: -4px 2px 0 0; border-right: 1px solid var(--cp-text-muted); border-bottom: 1px solid var(--cp-text-muted); content: ""; flex: 0 0 auto; transform: rotate(45deg); }
+    .multi-filter[open] summary::after { margin-top: 4px; transform: rotate(225deg); }
+    .multi-filter-panel { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; display: grid; width: min(280px, 85vw); max-height: 300px; gap: 6px; overflow: auto; padding: 8px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-surface); }
+    .multi-filter-actions { display: flex; justify-content: space-between; border-bottom: 1px solid var(--cp-border); padding-bottom: 5px; }
+    .multi-filter-actions button { border: 0; background: transparent; color: var(--cp-link); padding: 3px 4px; font-size: 11px; font-weight: 650; }
+    .multi-filter-options { display: grid; gap: 2px; overflow: auto; }
+    .filter .multi-filter-option { display: flex; align-items: center; gap: 8px; border-radius: .375rem; padding: 5px 4px; color: var(--cp-text); cursor: pointer; font-size: 12px; font-weight: 500; }
+    .multi-filter-option:hover { background: var(--cp-bg-elevated); }
+    .multi-filter-option input { margin: 0; accent-color: var(--cp-accent); }
     .segmented { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-surface-soft); }
     .range-button { border: 0; border-radius: 7px; background: transparent; color: var(--cp-text-muted); padding: 6px 11px; font-weight: 650; }
     .range-button[aria-pressed="true"] { background: var(--cp-accent); color: var(--cp-accent-fg); }
@@ -540,9 +553,9 @@ $html = @'
         </div>
       </div>
       <div class="filter"><label for="typeFilter">Account type</label><select id="typeFilter"><option value="all">Members and guests</option><option value="member" selected>Members only</option><option value="guest">Guests only</option></select></div>
-      <div class="filter"><label for="companyFilter">Company</label><select id="companyFilter"><option value="">All companies</option></select></div>
-      <div class="filter"><label for="officeFilter">Office location</label><select id="officeFilter"><option value="">All offices</option></select></div>
-      <div class="filter"><label for="departmentFilter">Department</label><select id="departmentFilter"><option value="">All departments</option></select></div>
+      <div class="filter"><span class="filter-label">Company</span><details class="multi-filter" id="companyFilter"><summary id="companyFilterSummary" data-filter-name="Company" aria-label="Company: All companies">All companies</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="companyFilterOptions"></div></div></details></div>
+      <div class="filter"><span class="filter-label">Office location</span><details class="multi-filter" id="officeFilter"><summary id="officeFilterSummary" data-filter-name="Office location" aria-label="Office location: All offices">All offices</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="officeFilterOptions"></div></div></details></div>
+      <div class="filter"><span class="filter-label">Department</span><details class="multi-filter" id="departmentFilter"><summary id="departmentFilterSummary" data-filter-name="Department" aria-label="Department: All departments">All departments</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="departmentFilterOptions"></div></div></details></div>
       <label class="toggle"><input id="includeNonCapableFilter" type="checkbox"> <span>Include non-MFA-capable users</span></label>
       <button id="clearFiltersButton" class="clear-filters-button" type="button">Clear all filters</button>
       <details class="filter-group">
@@ -669,34 +682,112 @@ $html = @'
     const width = (count, max) => `${max ? Math.max(count ? 3 : 0, Math.round(count / max * 100)) : 0}%`;
     const status = (yes, label) => `<span class="status ${yes ? "" : "no"}">${label}</span>`;
 
-    function populateFilter(id, property, firstLabel, blankLabel) {
-      const select = document.getElementById(id);
+    function updateMultiFilterSummary(id, allLabel) {
+      const options = document.getElementById(`${id}Options`);
+      const inputs = Array.from(options.querySelectorAll('input[type="checkbox"]'));
+      const selected = inputs.filter(input => input.checked);
+      const summary = document.getElementById(`${id}Summary`);
+      if (selected.length === 0 || selected.length === inputs.length) {
+        summary.textContent = allLabel;
+      } else if (selected.length === 1) {
+        summary.textContent = selected[0].nextElementSibling.textContent;
+      } else {
+        summary.textContent = `${selected.length} selected`;
+      }
+      summary.setAttribute("aria-label", `${summary.dataset.filterName}: ${summary.textContent}`);
+    }
+
+    function getSelectedFilterOptions(id) {
+      return Array.from(document.querySelectorAll(`#${id}Options input:checked`));
+    }
+
+    function populateMultiFilter(id, property, blankLabel, allLabel) {
+      const options = document.getElementById(`${id}Options`);
       distinct(DATA.users.map(user => user[property]).filter(value => String(value ?? "").trim().length > 0)).forEach(value => {
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = value;
-        select.append(option);
+        const label = document.createElement("label");
+        label.className = "multi-filter-option";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = value;
+        const text = document.createElement("span");
+        text.textContent = value;
+        input.addEventListener("change", () => {
+          updateMultiFilterSummary(id, allLabel);
+          render();
+        });
+        label.append(input, text);
+        options.append(label);
       });
-      select.options[0].textContent = firstLabel;
-      const blankOption = document.createElement("option");
-      blankOption.value = "";
-      blankOption.textContent = blankLabel;
-      blankOption.dataset.blank = "true";
-      select.append(blankOption);
+      const blankLabelElement = document.createElement("label");
+      blankLabelElement.className = "multi-filter-option";
+      const blankInput = document.createElement("input");
+      blankInput.type = "checkbox";
+      blankInput.value = "";
+      blankInput.dataset.blank = "true";
+      const blankText = document.createElement("span");
+      blankText.textContent = blankLabel;
+      blankInput.addEventListener("change", () => {
+        updateMultiFilterSummary(id, allLabel);
+        render();
+      });
+      blankLabelElement.append(blankInput, blankText);
+      options.append(blankLabelElement);
+
+      const filter = document.getElementById(id);
+      filter.querySelector("[data-select-all]").addEventListener("click", () => {
+        options.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = true; });
+        updateMultiFilterSummary(id, allLabel);
+        render();
+      });
+      filter.querySelector("[data-clear-selection]").addEventListener("click", () => {
+        clearMultiFilter(id, allLabel);
+        render();
+      });
+      updateMultiFilterSummary(id, allLabel);
+    }
+
+    function clearMultiFilter(id, allLabel) {
+      document.querySelectorAll(`#${id}Options input[type="checkbox"]`).forEach(input => { input.checked = false; });
+      updateMultiFilterSummary(id, allLabel);
+    }
+
+    function closeMultiFiltersOnOutsideClick(event) {
+      document.querySelectorAll(".multi-filter[open]").forEach(filter => {
+        if (!filter.contains(event.target)) {
+          filter.open = false;
+        }
+      });
+    }
+
+    function closeMultiFilterOnEscape(event) {
+      if (event.key !== "Escape") {
+        return;
+      }
+      const openFilters = Array.from(document.querySelectorAll(".multi-filter[open]"));
+      const filter = openFilters[openFilters.length - 1];
+      if (filter) {
+        filter.open = false;
+        filter.querySelector("summary").focus();
+      }
+    }
+
+    function matchesSelectedOptions(value, selectedOptions) {
+      if (!selectedOptions.length) {
+        return true;
+      }
+
+      const normalizedValue = String(value ?? "").trim();
+      return selectedOptions.some(option => option.dataset.blank === "true"
+        ? !normalizedValue
+        : normalizedValue === option.value.trim());
     }
 
     function getFilteredUsers() {
       // All active controls are combined so the table, charts, and CSV share the same cohort.
       const accountType = document.getElementById("typeFilter").value;
-      const companySelect = document.getElementById("companyFilter");
-      const officeSelect = document.getElementById("officeFilter");
-      const departmentSelect = document.getElementById("departmentFilter");
-      const company = companySelect.value;
-      const office = officeSelect.value;
-      const department = departmentSelect.value;
-      const companyIsBlank = companySelect.selectedOptions[0]?.dataset.blank === "true";
-      const officeIsBlank = officeSelect.selectedOptions[0]?.dataset.blank === "true";
-      const departmentIsBlank = departmentSelect.selectedOptions[0]?.dataset.blank === "true";
+      const companyOptions = getSelectedFilterOptions("companyFilter");
+      const officeOptions = getSelectedFilterOptions("officeFilter");
+      const departmentOptions = getSelectedFilterOptions("departmentFilter");
       const search = document.getElementById("searchBox").value.trim().toLowerCase();
       const smsReady = document.getElementById("smsReadyFilter").checked;
       const telephonyOnly = document.getElementById("telephonyOnlyFilter").checked;
@@ -711,9 +802,9 @@ $html = @'
         const methods = user.methods || [];
         const capabilityMatch = includeNonCapable || user.mfaCapable === true;
         const accountMatch = accountType === "all" || String(user.userType).toLowerCase() === accountType;
-        const companyMatch = companyIsBlank ? !String(user.company ?? "").trim() : (!company || user.company === company);
-        const officeMatch = officeIsBlank ? !String(user.officeLocation ?? "").trim() : (!office || user.officeLocation === office);
-        const departmentMatch = departmentIsBlank ? !String(user.department ?? "").trim() : (!department || user.department === department);
+        const companyMatch = matchesSelectedOptions(user.company, companyOptions);
+        const officeMatch = matchesSelectedOptions(user.officeLocation, officeOptions);
+        const departmentMatch = matchesSelectedOptions(user.department, departmentOptions);
         const employmentMatch = companyMatch && officeMatch && departmentMatch;
         const smsMatch = !SIGNIN_LOGS_COLLECTED || !smsReady || (signIns.some(event => (event.methods || []).includes("SMS")) && hasAuthenticatorOrPasskey(user.methods || []));
         const telephonyOnlyMatch = !telephonyOnly || (methods.length > 0 && methods.every(method => REGISTERED_PHONE_METHODS.has(method)));
@@ -737,9 +828,9 @@ $html = @'
 
     function clearAllFilters() {
       document.getElementById("typeFilter").value = "member";
-      ["companyFilter","officeFilter","departmentFilter"].forEach(id => {
-        document.getElementById(id).selectedIndex = 0;
-      });
+      clearMultiFilter("companyFilter", "All companies");
+      clearMultiFilter("officeFilter", "All offices");
+      clearMultiFilter("departmentFilter", "All departments");
 
       document.getElementById("includeNonCapableFilter").checked = false;
       [
@@ -760,6 +851,7 @@ $html = @'
         button.setAttribute("aria-pressed", String(Number(button.dataset.days) === days));
       });
       document.querySelectorAll(".filter-group").forEach(group => { group.open = false; });
+      document.querySelectorAll(".multi-filter").forEach(filter => { filter.open = false; });
       render();
     }
 
@@ -919,15 +1011,17 @@ $html = @'
       document.getElementById("smsReadyFilter").disabled = true;
       document.getElementById("smsFilterLabel").textContent = "SMS sign-in filter temporarily disabled";
     }
-    populateFilter("companyFilter","company","All companies","No company info");
-    populateFilter("officeFilter","officeLocation","All offices","No office location");
-    populateFilter("departmentFilter","department","All departments","No department");
+    populateMultiFilter("companyFilter","company","No company info","All companies");
+    populateMultiFilter("officeFilter","officeLocation","No office location","All offices");
+    populateMultiFilter("departmentFilter","department","No department","All departments");
+    document.addEventListener("click", closeMultiFiltersOnOutsideClick);
+    document.addEventListener("keydown", closeMultiFilterOnEscape);
     document.querySelectorAll(".range-button").forEach(button => button.addEventListener("click",() => {
       days = Number(button.dataset.days);
       document.querySelectorAll(".range-button").forEach(item => item.setAttribute("aria-pressed",String(item === button)));
       render();
     }));
-    ["typeFilter","companyFilter","officeFilter","departmentFilter","includeNonCapableFilter","smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
+    ["typeFilter","includeNonCapableFilter","smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
     document.getElementById("searchBox").addEventListener("input",render);
     document.getElementById("exportCsvButton").addEventListener("click",exportFilteredUsers);
     render();
