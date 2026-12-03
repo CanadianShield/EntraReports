@@ -805,7 +805,7 @@ $html = @'
     </section>
     <section class="card table-panel">
       <div class="table-head">
-        <div><h2>User detail</h2><p class="description">Enabled accounts only. When collected, the last-used method is the most recent eligible authentication method with a Graph usage timestamp.</p></div>
+        <div><h2>User detail</h2><p class="description">Only enabled accounts are included. When collected, the last-used method is the most recently used authentication method that has a Graph usage timestamp. This may include methods that are no longer usable. Graph does not currently return an isUsable attribute.</p></div>
         <div class="table-actions">
           <input id="searchBox" type="search" aria-label="Search users" placeholder="Search name, UPN, role, company…">
           <button id="exportCsvButton" class="export-button" type="button">Export CSV</button>

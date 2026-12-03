@@ -42,7 +42,7 @@ By default, the report is written as `Mfa-Security-Report.html` in the current d
 
 - Tenant-wide sign-in method counts are requested for 7 and 30 days and are not narrowed by user profile filters.
 - Password and Temporary Access Pass (`temporaryAccessPass`) are excluded from the "Methods used to sign in" summaries.
-- When collected, a user's last-used method is the eligible registered method with the newest `lastUsedDateTime` from `/beta/users/{id}/authentication/methods`. Password, email, security-question, QR-code, and Temporary Access Pass methods are excluded; methods without a usage timestamp are ignored. If collection is skipped, the report marks the data as **Not collected** and omits the per-user method filter and breakdown.
+- When collected, a user's last-used method is the authentication method with the newest `lastUsedDateTime` from `/beta/users/{id}/authentication/methods`. It may no longer be usable because Graph does not currently return an `isUsable` attribute. Password, email, security-question, QR-code, and Temporary Access Pass methods are excluded; methods without a usage timestamp are ignored. If collection is skipped, the report marks the data as **Not collected** and omits the per-user method filter and breakdown.
 - The script batches per-user method requests in groups of 20. Microsoft Graph cautions against iterating the authentication-method API across an entire population for auditing; large tenants may take a very long time or encounter throttling.
 - Sign-in summaries and per-user authentication-method details use Microsoft Graph beta APIs, which are subject to change.
 - The generated report contains employee data. Store it securely and share it only with authorized recipients.
