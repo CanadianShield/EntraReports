@@ -102,8 +102,8 @@
     .multi-filter-option:hover { background: var(--cp-bg-elevated); }
     .multi-filter-option input { margin: 0; accent-color: var(--cp-accent); }
     .filter-group { flex: 1 1 100%; border: 1px solid var(--cp-border-strong); border-radius: .75rem; background: var(--cp-surface-soft); padding: 9px 12px; }
-    .filter-group summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
-    .filter-group[open] summary { margin-bottom: 9px; }
+    .filter-group > summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
+    .filter-group[open] > summary { margin-bottom: 9px; }
     .filter-group-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--cp-border); }
     .toggle { display: flex; align-items: center; gap: 7px; min-height: 37px; color: var(--cp-text); font-weight: 600; }
     .toggle input { accent-color: var(--cp-accent); }
@@ -111,6 +111,9 @@
     .button.primary { border-color: var(--cp-accent); background: var(--cp-accent); color: var(--cp-accent-fg); }
     .button.primary:hover { background: var(--cp-accent-hover); }
     .button:disabled { cursor: not-allowed; opacity: .6; }
+    .segmented { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); }
+    .range-button { border: 0; border-radius: .375rem; background: transparent; color: var(--cp-text-muted); padding: 6px 9px; font-size: 12px; font-weight: 650; }
+    .range-button[aria-pressed="true"] { background: var(--cp-accent); color: var(--cp-accent-fg); }
     .card { min-width: 0; border: 1px solid var(--cp-border); border-radius: 16px; background: var(--cp-surface); box-shadow: 0 0 2px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.14); }
     .panel { padding: 18px 20px; }
     .panel-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 15px; }
@@ -123,6 +126,11 @@
     .method-name { font-weight: 600; }
     .bar-track { height: 9px; overflow: hidden; border-radius: 99px; background: var(--cp-surface-soft); }
     .bar-fill { height: 100%; border-radius: inherit; background: var(--cp-accent); }
+    .bar-fill.success { background: var(--cp-success); }
+    .bar-fill.warning { background: var(--cp-warning); }
+    .signin-list { display: grid; gap: 10px; }
+    .signin-row { display: grid; grid-template-columns: minmax(160px, .8fr) minmax(100px, 1.4fr) minmax(150px, auto); align-items: center; gap: 10px; }
+    .signin-count { text-align: right; color: var(--cp-text-muted); font-size: 11px; white-space: nowrap; }
     .count { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
     .small-note, .secondary { color: var(--cp-text-muted); font-size: 11px; }
     .passkey-split { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; margin-bottom: 14px; }
@@ -130,6 +138,8 @@
     .split-number { display: block; font-size: 23px; font-weight: 750; line-height: 1.1; }
     .split-label { display: block; margin-top: 4px; color: var(--cp-text-muted); font-size: 11px; }
     .metrics { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--cp-border); }
+    .last-used-method-chart { display: grid; gap: 9px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--cp-border); }
+    .last-used-method-chart .method-group-title { margin-bottom: 1px; }
     .metric-label { color: var(--cp-text-muted); }
     .metric-value { font-weight: 700; }
     .callout { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 13px 15px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-accent-soft); }
@@ -163,6 +173,8 @@
       .header-meta { justify-items: start; margin-top: 12px; }
       .panel { padding: 15px; }
       .passkey-split { grid-template-columns: 1fr; }
+      .signin-row { grid-template-columns: minmax(110px, .8fr) minmax(50px, 1fr) 120px; gap: 6px; }
+      .signin-count { font-size: 10px; }
       .table-head { display: block; }
       .table-actions { display: grid; grid-template-columns: 1fr; margin-top: 10px; }
       .table-actions input, .table-actions button { width: 100%; }
@@ -175,7 +187,7 @@
       <div>
         <div class="eyebrow">Identity &amp; access · workforce security</div>
         <h1>MFA registration &amp; sign-in</h1>
-        <p class="subtitle">MFA registration, successful MFA-required sign-ins, and workforce attributes.</p>
+        <p class="subtitle">MFA registration, tenant-wide successful sign-in summaries, last-used MFA methods, and workforce attributes.</p>
       </div>
       <div class="header-meta"><strong>Microsoft Graph snapshot</strong><span>Generated <span id="generatedAt"></span></span></div>
     </header>
@@ -183,6 +195,13 @@
     <div class="mock-banner"><strong>Mock data only.</strong> Names, accounts, organizations, and factor registrations below are invented for layout preview.</div>
 
     <section class="filterbar" aria-label="Report filters">
+      <div class="filter">
+        <label>Sign-in summary period</label>
+        <div class="segmented" role="group" aria-label="Sign-in summary time range">
+          <button class="range-button" type="button" data-days="7" aria-pressed="false">7 days</button>
+          <button class="range-button" type="button" data-days="30" aria-pressed="true">30 days</button>
+        </div>
+      </div>
       <div class="filter"><label for="typeFilter">Account type</label><select id="typeFilter"><option value="all">Members and guests</option><option value="Member" selected>Members only</option><option value="Guest">Guests only</option></select></div>
       <div class="filter"><span class="filter-label">Company</span><details class="multi-filter" id="companyFilter"><summary id="companyFilterSummary" data-filter-name="Company" aria-label="Company: All companies">All companies</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="companyFilterOptions"></div></div></details></div>
       <div class="filter"><span class="filter-label">Office location</span><details class="multi-filter" id="officeFilter"><summary id="officeFilterSummary" data-filter-name="Office location" aria-label="Office location: All offices">All offices</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="officeFilterOptions"></div></div></details></div>
@@ -201,9 +220,18 @@
         </div>
       </details>
       <details class="filter-group">
-        <summary>Filter by MFA usage</summary>
+        <summary>Filter by last method used</summary>
         <div class="filter-group-content">
-          <label class="toggle"><input id="smsReadyFilter" type="checkbox" disabled> <span id="smsFilterLabel">SMS sign-in filter temporarily disabled</span></label>
+          <div class="filter">
+            <span class="filter-label">Last used usable MFA method</span>
+            <details class="multi-filter" id="lastUsedMethodFilter">
+              <summary id="lastUsedMethodFilterSummary" data-filter-name="Last used usable MFA method" aria-label="Last used usable MFA method: All last-used methods">All last-used methods</summary>
+              <div class="multi-filter-panel">
+                <div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div>
+                <div class="multi-filter-options" id="lastUsedMethodFilterOptions"></div>
+              </div>
+            </details>
+          </div>
         </div>
       </details>
     </section>
@@ -220,18 +248,13 @@
     </section>
 
     <section class="card panel" style="margin-bottom:16px">
-      <div class="panel-head"><div><h2>Methods used to sign in</h2><p class="description">Sign-in log retrieval is temporarily disabled in this script version.</p></div><span class="small-note">Not collected</span></div>
-      <div class="empty">Sign-in activity and SMS sign-in usage are not included in this mockup.</div>
-    </section>
-
-    <section class="callout">
-      <div><div class="callout-title">SMS sign-in users with an authenticator or passkey</div><div class="callout-copy">Sign-in log retrieval is paused; usage cannot be calculated.</div></div>
-      <div class="callout-value">Not collected</div>
+      <div class="panel-head"><div><h2>Methods used to sign in</h2><p class="description">Fictional tenant-wide successful sign-in counts, excluding Password and Temporary Access Pass; user filters do not change these totals.</p></div><span class="small-note" id="signinRange"></span></div>
+      <div id="signinChart" class="signin-list"></div>
     </section>
 
     <section class="card table-panel">
       <div class="table-head">
-        <div><h2>User detail</h2><p class="description">Enabled accounts only. Employment attributes, authentication status, and registered factors.</p></div>
+        <div><h2>User detail</h2><p class="description">Enabled accounts only. The last-used usable MFA method is the most recent eligible authentication method with a Graph usage timestamp.</p></div>
         <div class="table-actions">
           <input id="searchBox" type="search" aria-label="Search users" placeholder="Search name, UPN, role, company…">
           <button id="exportCsvButton" class="button primary" type="button">Export CSV</button>
@@ -242,14 +265,14 @@
           <thead><tr>
             <th>User</th><th>User type</th><th>Company</th><th>Job title</th><th>Department</th>
             <th>Office</th><th>Employee type</th><th>MFA status</th><th>Registered factors</th>
-            <th>Passkey</th><th>Recent MFA sign-in</th>
+            <th>Passkey</th><th>Last used usable MFA method</th>
           </tr></thead>
           <tbody id="userRows"></tbody>
         </table>
       </div>
-      <div class="footer"><span id="rowCount"></span><span>Sign-in log collection paused</span></div>
+      <div class="footer"><span id="rowCount"></span><span id="rangeFooter"></span></div>
     </section>
-    <p class="footnote">Fictional sample records only. The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in log collection is paused in the source script. Store real reports securely.</p>
+    <p class="footnote">Fictional sample records only. The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in summaries are tenant-wide and independent of each user's last-used method. Password, email, security-question, QR-code, Temporary Access Pass, and phone methods whose SMS sign-in state is unsupported or disallowed by policy are excluded from that per-user value. Store real reports securely.</p>
   </main>
 
   <script>
@@ -270,6 +293,45 @@
       {id:"mock-014",displayName:"Harper Scott",userPrincipalName:"harper.scott@partner.example",userType:"Guest",company:"Partner Co",jobTitle:"Design Consultant",department:"Product",officeLocation:"Remote",employeeType:"Guest",accountEnabled:true,mfaCapable:false,mfaRegistered:false,methods:[],hasPasskey:false},
       {id:"mock-015",displayName:"Reese Adams",userPrincipalName:"reese.adams@fabrikam.example",userType:"Member",company:"Fabrikam Works",jobTitle:"Accountant",department:"Finance",officeLocation:"Austin",employeeType:"Employee",accountEnabled:true,mfaCapable:true,mfaRegistered:true,methods:["Microsoft Authenticator push notification","Mobile phone (SMS or voice call)","Software OATH token"],hasPasskey:false}
     ];
+    const LAST_USED_SAMPLES = [
+      ["Platform credential: Windows Hello for Business", 2],
+      ["Passkey: Synced", 5],
+      ["Microsoft Authenticator", 1],
+      ["Mobile phone (SMS or voice call)", 12],
+      ["FIDO2 security key", 3],
+      [null, null],
+      ["Mobile phone (SMS or voice call)", 18],
+      ["Microsoft Authenticator", 4],
+      ["Alternate mobile phone", 9],
+      [null, null],
+      ["Hardware OATH token", 6],
+      ["Platform credential", 2],
+      ["External authentication method", 14],
+      [null, null],
+      ["Software OATH token", 8]
+    ];
+    USERS.forEach((user, index) => {
+      const [method, daysAgo] = LAST_USED_SAMPLES[index];
+      user.lastUsedMfaMethod = method;
+      user.lastUsedDateTime = daysAgo === null ? null : new Date(Date.now() - daysAgo * 86400000).toISOString();
+    });
+    const SIGNIN_SUMMARIES = {
+      d7: [
+        {method:"Microsoft Authenticator push notification",count:142},
+        {method:"FIDO2 security key",count:86},
+        {method:"SMS",count:51},
+        {method:"Software OATH token",count:24},
+        {method:"Voice call",count:13}
+      ],
+      d30: [
+        {method:"Microsoft Authenticator push notification",count:584},
+        {method:"FIDO2 security key",count:312},
+        {method:"SMS",count:197},
+        {method:"Software OATH token",count:91},
+        {method:"Voice call",count:48}
+      ]
+    };
+    let days = 30;
     const METHOD_GROUPS = [
       {title:"Passkeys", methods:["Passkey: Device-bound on FIDO2 security key","Passkey: Device-bound on Microsoft Authenticator","Passkey: Device-bound on Windows Hello","Passkey: Synced"]},
       {title:"Platform Credentials", methods:["Platform credential: Windows Hello for Business","Platform credential: MacOS"]},
@@ -283,7 +345,6 @@
     const PLATFORM_CREDENTIAL_METHODS = new Set(["Platform credential: Windows Hello for Business","Platform credential: MacOS"]);
     const AUTHENTICATOR_PUSH_METHOD = "Microsoft Authenticator push notification";
     const SOFTWARE_OATH_METHOD = "Software OATH token";
-    const SIGNIN_LOGS_COLLECTED = false;
     const ALTERNATIVE_METHODS = new Set([
       "Passkey: Device-bound on FIDO2 security key","Passkey: Device-bound on Microsoft Authenticator",
       "Passkey: Device-bound on Windows Hello","Passkey: Synced","Platform credential: Windows Hello for Business",
@@ -389,6 +450,7 @@
       const companyOptions = getSelectedFilterOptions("companyFilter");
       const officeOptions = getSelectedFilterOptions("officeFilter");
       const departmentOptions = getSelectedFilterOptions("departmentFilter");
+      const lastUsedMethodOptions = getSelectedFilterOptions("lastUsedMethodFilter");
       const includeNonCapable = document.getElementById("includeNonCapableFilter").checked;
       const query = document.getElementById("searchBox").value.trim().toLowerCase();
       const telephonyOnly = document.getElementById("telephonyOnlyFilter").checked;
@@ -413,10 +475,12 @@
           (methods.includes(SOFTWARE_OATH_METHOD) && !methods.includes(AUTHENTICATOR_PUSH_METHOD));
         const employeeAttributesWithoutMfaMethodsMatch = !employeeAttributesWithoutMfaMethods ||
           (hasJobInfo(user) && methods.length === 0);
-        const searchable = [user.displayName,user.userPrincipalName,user.company,user.jobTitle,user.department,user.officeLocation,user.employeeType,user.userType,...user.methods].join(" ").toLowerCase();
+        const lastUsedMethodMatch = matchesSelectedOptions(user.lastUsedMfaMethod,lastUsedMethodOptions);
+        const searchable = [user.displayName,user.userPrincipalName,user.company,user.jobTitle,user.department,user.officeLocation,user.employeeType,user.userType,user.lastUsedMfaMethod,...user.methods].join(" ").toLowerCase();
         return matchesType && matchesCapability && telephonyOnlyMatch &&
           telephonyAndOtherNonPlatformMatch && telephonyAndPlatformMethodsMatch &&
           platformCredentialOnlyMatch && softwareOathMatch && employeeAttributesWithoutMfaMethodsMatch &&
+          lastUsedMethodMatch &&
           matchesSelectedOptions(user.company,companyOptions) &&
           matchesSelectedOptions(user.officeLocation,officeOptions) &&
           matchesSelectedOptions(user.department,departmentOptions) &&
@@ -446,6 +510,14 @@
       const jobInfo = users.filter(user => [user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType].some(Boolean)).length;
       const capable = users.filter(user => user.mfaCapable === true).length;
       const unavailable = users.filter(user => user.mfaCapable === null).length;
+      const lastUsedMethodCounts = new Map();
+      users.forEach(user => {
+        const method = user.lastUsedMfaMethod || "No last-used method reported";
+        lastUsedMethodCounts.set(method,(lastUsedMethodCounts.get(method) || 0) + 1);
+      });
+      const lastUsedMethodStats = [...lastUsedMethodCounts.entries()]
+        .sort((left,right) => right[1] - left[1] || left[0].localeCompare(right[0]));
+      const maxLastUsedMethod = Math.max(1,...lastUsedMethodStats.map(([,count]) => count));
       document.getElementById("passkeySummary").innerHTML = `
         <div class="passkey-split">
           <div class="split-box"><span class="split-number">${users.length}</span><span class="split-label">Total enabled accounts</span></div>
@@ -460,9 +532,25 @@
           <span class="metric-label">Office phone registered (voice)</span><span class="metric-value">${users.filter(user => user.methods.includes("Office phone (voice call)")).length}</span>
           <span class="metric-label">Phone-factor users with another usable method</span><span class="metric-value">${withAlternative}</span>
           <span class="metric-label">Phone-factor users without another usable method</span><span class="metric-value">${phoneUsers.length - withAlternative}</span>
-          <span class="metric-label">Users who signed in with SMS</span><span class="metric-value">—</span>
-          <span class="metric-label">SMS users with authenticator or passkey</span><span class="metric-value">—</span>
+        </div>
+        <div class="last-used-method-chart">
+          <h3 class="method-group-title">Users by last-used usable MFA method</h3>
+          ${lastUsedMethodStats.length ? lastUsedMethodStats.map(([method,count]) =>
+            `<div class="method-row"><span class="method-name">${html(method)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(3,Math.round(count / maxLastUsedMethod * 100))}%"></div></div><span class="count">${count}</span></div>`
+          ).join("") : `<div class="empty">No users match the selected filters.</div>`}
         </div>`;
+
+      const signInStats = (SIGNIN_SUMMARIES[`d${days}`] || [])
+        .map(item => [item.method, Number(item.count)])
+        .filter(([,count]) => Number.isFinite(count) && count > 0)
+        .sort((a,b) => b[1] - a[1]);
+      const maxSignIn = Math.max(1, ...signInStats.map(([,count]) => count));
+      document.getElementById("signinRange").textContent = `${days}-day tenant-wide summary`;
+      document.getElementById("signinChart").innerHTML = signInStats.length
+        ? signInStats.map(([method,count]) =>
+            `<div class="signin-row"><span class="method-name">${html(method)}</span><div class="bar-track"><div class="bar-fill ${method === "FIDO2 security key" ? "success" : method === "SMS" || method.startsWith("Voice") ? "warning" : ""}" style="width:${Math.max(3,Math.round(count / maxSignIn * 100))}%"></div></div><span class="signin-count">${count.toLocaleString()} successful sign-ins</span></div>`
+          ).join("")
+        : `<div class="empty">No successful sign-in methods reported for the selected ${days}-day period.</div>`;
 
       document.getElementById("userRows").innerHTML = users.length ? users.map(user => {
         const factors = user.methods.length
@@ -470,18 +558,22 @@
           : `<span class="secondary">${user.mfaCapable === null ? "Not reported" : "No factors listed"}</span>`;
         const mfaStatus = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
         const passkeyStatus = user.mfaCapable === null ? "Unknown" : user.hasPasskey ? "Yes" : "No";
+        const lastUsedMethod = user.lastUsedMfaMethod
+          ? `<strong>${html(user.lastUsedMfaMethod)}</strong><div class="secondary">${user.lastUsedDateTime ? new Date(user.lastUsedDateTime).toLocaleString() : "Date unavailable"}</div>`
+          : `<span class="secondary">No last-used method reported</span>`;
         return `<tr>
           <td><div class="person-name">${html(user.displayName)}</div><div class="secondary">${html(user.userPrincipalName)}</div></td>
           <td>${html(user.userType)}</td><td>${html(user.company || "—")}</td><td>${html(user.jobTitle || "—")}</td>
           <td>${html(user.department || "—")}</td><td>${html(user.officeLocation || "—")}</td><td>${html(user.employeeType || "—")}</td>
           <td>${status(user.mfaRegistered === true,mfaStatus)}</td><td>${factors}</td>
-          <td>${status(user.hasPasskey,passkeyStatus)}</td><td><span class="secondary">Not collected</span></td>
+          <td>${status(user.hasPasskey,passkeyStatus)}</td><td>${lastUsedMethod}</td>
         </tr>`;
       }).join("") : `<tr><td class="empty" colspan="11">No users match the selected filters.</td></tr>`;
       document.getElementById("rowCount").textContent = `Showing ${users.length} users`;
+      document.getElementById("rangeFooter").textContent = `Sign-in summary period: last ${days} days`;
     }
     function exportCsv() {
-      const headers = ["Display name","User principal name","User type","Account","Company","Job title","Department","Office location","Employee type","MFA status","Registered factors","Passkey","Recent MFA sign-in"];
+      const headers = ["Display name","User principal name","User type","Account","Company","Job title","Department","Office location","Employee type","MFA status","Registered factors","Passkey","Last used usable MFA method"];
       const cell = value => {
         const text = String(value ?? "");
         const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
@@ -490,7 +582,8 @@
       const rows = filteredUsers().map(user => [
         user.displayName,user.userPrincipalName,user.userType,"Enabled",user.company,user.jobTitle,user.department,
         user.officeLocation,user.employeeType,user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported",
-        user.methods.join("; "),user.hasPasskey ? "Yes" : "No","Not collected"
+        user.methods.join("; "),user.hasPasskey ? "Yes" : "No",
+        user.lastUsedMfaMethod ? `${user.lastUsedMfaMethod}; ${user.lastUsedDateTime ? new Date(user.lastUsedDateTime).toLocaleString() : "date unavailable"}` : "No last-used method reported"
       ]);
       const csv = [headers,...rows].map(row => row.map(cell).join(",")).join("\r\n");
       const url = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
@@ -504,24 +597,29 @@
     populateMultiFilter("companyFilter","company","No company info","All companies");
     populateMultiFilter("officeFilter","officeLocation","No office location","All offices");
     populateMultiFilter("departmentFilter","department","No department","All departments");
-    if (!SIGNIN_LOGS_COLLECTED) {
-      document.getElementById("smsReadyFilter").disabled = true;
-      document.getElementById("smsFilterLabel").textContent = "SMS sign-in filter temporarily disabled";
-    }
+    populateMultiFilter("lastUsedMethodFilter","lastUsedMfaMethod","No last-used method reported","All last-used methods");
     document.addEventListener("click",closeMultiFiltersOnOutsideClick);
     document.addEventListener("keydown",closeMultiFilterOnEscape);
-    ["typeFilter","includeNonCapableFilter","smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
+    document.querySelectorAll(".range-button").forEach(button => button.addEventListener("click",() => {
+      days = Number(button.dataset.days);
+      document.querySelectorAll(".range-button").forEach(item => item.setAttribute("aria-pressed",String(item === button)));
+      render();
+    }));
+    ["typeFilter","includeNonCapableFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
     document.getElementById("searchBox").addEventListener("input",render);
     document.getElementById("clearFiltersButton").addEventListener("click",() => {
       document.getElementById("typeFilter").value = "Member";
       clearMultiFilter("companyFilter","All companies");
       clearMultiFilter("officeFilter","All offices");
       clearMultiFilter("departmentFilter","All departments");
+      clearMultiFilter("lastUsedMethodFilter","All last-used methods");
       document.getElementById("includeNonCapableFilter").checked = false;
-      ["smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => {
+      ["telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => {
         document.getElementById(id).checked = false;
       });
       document.getElementById("searchBox").value = "";
+      days = 30;
+      document.querySelectorAll(".range-button").forEach(button => button.setAttribute("aria-pressed",String(Number(button.dataset.days) === days)));
       document.querySelectorAll(".multi-filter").forEach(filter => { filter.open = false; });
       render();
     });

@@ -5,23 +5,38 @@ Creates a standalone HTML report of enabled Entra users and their MFA registrati
 .DESCRIPTION
 Reads enabled user profiles and authentication-method registration details from
 Microsoft Graph, joins the records by user ID, and writes a self-contained HTML
-report. The report includes filters, registration summaries, and CSV export.
+report. The report includes filters, registration summaries, tenant-wide
+successful sign-in counts, optional per-user last-used MFA methods, and CSV
+export.
 
 .PARAMETER OutputPath
 Full path for the generated HTML file. Defaults to Mfa-Security-Report.html in
 the current directory.
 
+.PARAMETER CollectPerUserLastUsedSignInMethod
+Collect each user's most recently used MFA method. If omitted, the script asks
+and defaults to not collecting. This may take a very long time in large tenants.
+
 .EXAMPLE
 .\New-MfaSecurityReport.ps1 -OutputPath 'C:\Reports\Mfa-Security-Report.html'
 
+.EXAMPLE
+.\Get-MfaSecurityReport.ps1 -CollectPerUserLastUsedSignInMethod $true
+
 .NOTES
 Requires the Microsoft Graph PowerShell SDK and delegated User.Read.All and
-AuditLog.Read.All permissions. Sign-in log collection is currently disabled.
+AuditLog.Read.All permissions. Collecting per-user authentication-method
+details additionally requires UserAuthenticationMethod.Read.All and a
+supported Entra role: Global Reader, Authentication Administrator, or
+Privileged Authentication Administrator. Sign-in summaries and per-user
+authentication-method details use Microsoft Graph beta APIs, which are subject
+to change.
 The output contains employee data and should be stored and shared securely.
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputPath = (Join-Path -Path (Get-Location).Path -ChildPath "Mfa-Security-Report.html")
+    [string]$OutputPath = (Join-Path -Path (Get-Location).Path -ChildPath "Mfa-Security-Report.html"),
+    [bool]$CollectPerUserLastUsedSignInMethod = $false
 )
 
 # Fail on invalid state and stop on command errors instead of generating an incomplete report.
@@ -37,6 +52,21 @@ $requiredCommands = @(
 $missingCommands = @($requiredCommands | Where-Object { -not (Get-Command -Name $_ -ErrorAction SilentlyContinue) })
 if ($missingCommands.Count -gt 0) {
     throw "Microsoft Graph PowerShell commands are missing: $($missingCommands -join ', '). Install the SDK with: Install-Module Microsoft.Graph -Scope CurrentUser"
+}
+
+if (-not $PSBoundParameters.ContainsKey("CollectPerUserLastUsedSignInMethod")) {
+    Write-Warning "Collecting per-user last-used sign-in methods requests authentication-method data for every enabled user and may take a really long time in large tenants."
+    $collectResponse = $null
+    while ($collectResponse -notin @("y", "yes", "n", "no", "")) {
+        $collectResponse = (Read-Host "Include per-user last-used sign-in method data? [y/N]").Trim().ToLowerInvariant()
+        if ($collectResponse -notin @("y", "yes", "n", "no", "")) {
+            Write-Warning "Enter Y or N, or press Enter to skip collection."
+        }
+    }
+    $CollectPerUserLastUsedSignInMethod = $collectResponse -in @("y", "yes")
+}
+elseif ($CollectPerUserLastUsedSignInMethod) {
+    Write-Warning "Collecting per-user last-used sign-in methods may take a really long time in large tenants."
 }
 
 function Get-GraphProperty {
@@ -114,18 +144,27 @@ function ConvertTo-ReportMethod {
         passkeydeviceboundauthenticator       = "Passkey: Device-bound on Microsoft Authenticator"
         passkeydeviceboundwindowshello        = "Passkey: Device-bound on Windows Hello"
         passkeysynced                         = "Passkey: Synced"
+        fido2                                 = "FIDO2 security key"
+        fido2securitykey                      = "FIDO2 security key"
         windowshelloforbusiness               = "Platform credential: Windows Hello for Business"
         macossecureenclavekey                 = "Platform credential: MacOS"
         microsoftauthenticatorpush            = "Microsoft Authenticator push notification"
         microsoftauthenticatorpasswordless    = "Microsoft Authenticator phone sign-in"
+        phoneappnotification                  = "Microsoft Authenticator push notification"
+        phoneappotp                           = "Microsoft Authenticator one-time code"
         softwareonetimepasscode               = "Software OATH token"
+        softwareoath                          = "Software OATH token"
         hardwareonetimepasscode               = "Hardware OATH token"
         mobilephone                           = "Mobile phone (SMS or voice call)"
         alternatemobilephone                  = "Alternate mobile phone"
         officephone                           = "Office phone (voice call)"
+        sms                                   = "SMS"
+        voice                                 = "Voice call"
         externalauthmethod                    = "External authentication method (EAM)"
+        password                              = "Password"
         temporaryaccesspass                   = "Temporary Access Pass (TAP)"
         email                                 = "Email OTP"
+        emailotp                              = "Email OTP"
         securityquestion                      = "Security questions"
     }
 
@@ -136,9 +175,122 @@ function ConvertTo-ReportMethod {
     return (($method -creplace "([a-z0-9])([A-Z])", '$1 $2' -replace "[_-]+", " ").Trim())
 }
 
+function ConvertTo-ReportAuthenticationMethod {
+    param([Parameter(Mandatory)][object]$Method)
 
-# Read directory profiles and the authentication-method registration report.
+    $type = [string](Get-GraphProperty $Method "@odata.type")
+    if (-not $type) {
+        throw "Microsoft Graph returned an authentication method without an @odata.type."
+    }
+
+    switch ($type.ToLowerInvariant()) {
+        "#microsoft.graph.microsoftauthenticatorauthenticationmethod" {
+            return "Microsoft Authenticator"
+        }
+        "#microsoft.graph.passwordlessmicrosoftauthenticatorauthenticationmethod" {
+            return "Microsoft Authenticator phone sign-in"
+        }
+        "#microsoft.graph.phoneauthenticationmethod" {
+            $phoneType = [string](Get-GraphProperty $Method "PhoneType")
+            switch ($phoneType.ToLowerInvariant()) {
+                "mobile" { return "Mobile phone (SMS or voice call)" }
+                "alternatemobile" { return "Alternate mobile phone" }
+                "office" { return "Office phone (voice call)" }
+                default { return "Phone" }
+            }
+        }
+        "#microsoft.graph.fido2authenticationmethod" {
+            return "FIDO2 security key"
+        }
+        "#microsoft.graph.platformcredentialauthenticationmethod" {
+            return "Platform credential"
+        }
+        "#microsoft.graph.windowshelloforbusinessauthenticationmethod" {
+            return "Windows Hello for Business"
+        }
+        "#microsoft.graph.softwareoathauthenticationmethod" {
+            return "Software OATH token"
+        }
+        "#microsoft.graph.hardwareoathauthenticationmethod" {
+            return "Hardware OATH token"
+        }
+        "#microsoft.graph.externalauthenticationmethod" {
+            return "External authentication method"
+        }
+        default {
+            $name = $type -replace "^#microsoft\.graph\.", "" -replace "AuthenticationMethod$", ""
+            return ($name -creplace "([a-z0-9])([A-Z])", '$1 $2')
+        }
+    }
+}
+
+function Get-LastUsedMfaMethod {
+    param([AllowNull()][object[]]$Methods)
+
+    $excludedTypes = @(
+        "#microsoft.graph.passwordauthenticationmethod",
+        "#microsoft.graph.emailauthenticationmethod",
+        "#microsoft.graph.securityquestionauthenticationmethod",
+        "#microsoft.graph.securityquestionsauthenticationmethod",
+        "#microsoft.graph.qrcodepinauthenticationmethod",
+        "#microsoft.graph.temporaryaccesspassauthenticationmethod"
+    )
+    $latestMethod = $null
+    $latestDateTime = $null
+    $latestParsedDateTime = [DateTimeOffset]::MinValue
+
+    foreach ($method in $Methods) {
+        $type = [string](Get-GraphProperty $method "@odata.type")
+        if (-not $type) {
+            throw "Microsoft Graph returned an authentication method without an @odata.type."
+        }
+        if ($excludedTypes -contains $type.ToLowerInvariant()) {
+            continue
+        }
+        if ($type.Equals(
+                "#microsoft.graph.phoneauthenticationmethod",
+                [System.StringComparison]::OrdinalIgnoreCase
+            )) {
+            $smsSignInState = [string](Get-GraphProperty $method "SmsSignInState")
+            if ($smsSignInState.Trim() -in @("notSupported", "notAllowedByPolicy")) {
+                continue
+            }
+        }
+
+        $lastUsedValue = Get-GraphProperty $method "LastUsedDateTime"
+        if ($null -eq $lastUsedValue -or [string]::IsNullOrWhiteSpace([string]$lastUsedValue)) {
+            continue
+        }
+
+        $parsedDateTime = [DateTimeOffset]::MinValue
+        if (-not [DateTimeOffset]::TryParse(
+                [string]$lastUsedValue,
+                [Globalization.CultureInfo]::InvariantCulture,
+                [Globalization.DateTimeStyles]::AssumeUniversal,
+                [ref]$parsedDateTime
+            )) {
+            throw "Microsoft Graph returned an invalid lastUsedDateTime value: $lastUsedValue"
+        }
+
+        if ($null -eq $latestMethod -or $parsedDateTime -gt $latestParsedDateTime) {
+            $latestMethod = ConvertTo-ReportAuthenticationMethod $method
+            $latestDateTime = $parsedDateTime.ToUniversalTime().ToString("o")
+            $latestParsedDateTime = $parsedDateTime
+        }
+    }
+
+    return [pscustomobject]@{
+        method           = $latestMethod
+        lastUsedDateTime = $latestDateTime
+    }
+}
+
+
+# Read directory profiles and registration reports; request the additional scope only when needed.
 $scopes = @("User.Read.All", "AuditLog.Read.All")
+if ($CollectPerUserLastUsedSignInMethod) {
+    $scopes += "UserAuthenticationMethod.Read.All"
+}
 Write-Host "Connecting to Microsoft Graph with delegated read permissions..." -ForegroundColor Cyan
 Connect-MgGraph -Scopes $scopes -NoWelcome
 if (-not (Get-MgContext)) {
@@ -190,7 +342,6 @@ foreach ($registration in $registrationRows) {
 }
 
 $reportUsers = [System.Collections.Generic.List[object]]::new()
-$eventsByUser = @{}
 # Build a normalized report record for each enabled account; missing report values remain unknown.
 foreach ($user in $selectedUsers) {
     $id = [string](Get-GraphProperty $user "Id")
@@ -248,92 +399,148 @@ foreach ($user in $selectedUsers) {
         mfaRegistered      = $mfaRegistered
         methods            = @($methods.ToArray())
         hasPasskey         = $hasPasskey
-        signIns            = @()
+        lastUsedMfaMethod  = $null
+        lastUsedDateTime   = $null
     }
     $reportUsers.Add($reportUser)
-    $eventsByUser[$id.ToLowerInvariant()] = [System.Collections.Generic.List[object]]::new()
 }
 
-# Sign-in log collection is paused. Uncomment this block to resume it later.
-<#
-$signInProperties = @(
-    "id",
-    "userId",
-    "userPrincipalName",
-    "userDisplayName",
-    "createdDateTime",
-    "authenticationRequirement",
-    "authenticationMethodsUsed",
-    "authenticationDetails",
-    "status"
-)
-$startUtc = [DateTimeOffset]::UtcNow.AddDays(-30).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
-Write-Host "Retrieving sign-in logs since $startUtc..." -ForegroundColor Cyan
-$signInRows = @(Get-MgAuditLogSignIn -All -Filter "createdDateTime ge $startUtc" -Property $signInProperties)
-$successfulMfaSignIns = 0
-
-foreach ($signIn in $signInRows) {
-    $status = Get-GraphProperty $signIn "Status"
-    $errorCode = Get-GraphProperty $status "ErrorCode"
-    $requirement = [string](Get-GraphProperty $signIn "AuthenticationRequirement")
-    $userId = [string](Get-GraphProperty $signIn "UserId")
-    $createdDateTime = Get-GraphProperty $signIn "CreatedDateTime"
-    if ($errorCode -ne 0 -or $requirement -ine "multiFactorAuthentication" -or -not $userId -or -not $createdDateTime) {
-        continue
-    }
-
-    $userKey = $userId.ToLowerInvariant()
-    if (-not $eventsByUser.ContainsKey($userKey)) {
-        continue
-    }
-
-    $methodsUsed = [System.Collections.Generic.List[string]]::new()
-    foreach ($detail in @(Get-GraphProperty $signIn "AuthenticationDetails")) {
-        if ((Get-GraphProperty $detail "Succeeded") -eq $true) {
-            $label = ConvertTo-ReportMethod (Get-GraphProperty $detail "AuthenticationMethod")
-            if ($label -and $label -ne "Password" -and -not $methodsUsed.Contains($label)) {
-                $methodsUsed.Add($label)
-            }
-        }
-    }
-    if ($methodsUsed.Count -eq 0) {
-        foreach ($rawMethod in @(Get-GraphProperty $signIn "AuthenticationMethodsUsed")) {
-            $label = ConvertTo-ReportMethod $rawMethod
-            if ($label -and $label -ne "Password" -and -not $methodsUsed.Contains($label)) {
-                $methodsUsed.Add($label)
-            }
-        }
-    }
-    if ($methodsUsed.Count -eq 0) {
-        $methodsUsed.Add("MFA method not present in sign-in detail")
-    }
-
-    $parsedDate = [DateTimeOffset]::MinValue
-    if (-not [DateTimeOffset]::TryParse([string]$createdDateTime, [ref]$parsedDate)) {
-        continue
-    }
-    $signInId = [string](Get-GraphProperty $signIn "Id")
-    if (-not $signInId) {
-        $signInId = "$userKey-$($parsedDate.ToUnixTimeMilliseconds())"
-    }
-
-    $eventsByUser[$userKey].Add([pscustomobject]@{
-        id      = $signInId
-        time    = $parsedDate.ToUniversalTime().ToString("o")
-        methods = @($methodsUsed.ToArray())
-    })
-    $successfulMfaSignIns++
+# When enabled, batch per-user method requests to reduce round trips; Graph permits up to 20 per batch.
+$batchSize = 20
+$batchCount = [int][Math]::Ceiling($reportUsers.Count / [double]$batchSize)
+if (-not $CollectPerUserLastUsedSignInMethod) {
+    Write-Host "Skipping per-user last-used sign-in method collection." -ForegroundColor DarkGray
 }
-#>
+try {
+    for ($offset = 0; $CollectPerUserLastUsedSignInMethod -and $offset -lt $reportUsers.Count; $offset += $batchSize) {
+        $batchNumber = [int]($offset / $batchSize) + 1
+        Write-Progress -Activity "Retrieving last-used authentication methods" -Status (
+            "Request batch {0} of {1}." -f $batchNumber, $batchCount
+        )
 
-foreach ($reportUser in $reportUsers) {
-    $reportUser.signIns = @($eventsByUser[$reportUser.id.ToLowerInvariant()].ToArray())
+        $requests = [System.Collections.Generic.List[object]]::new()
+        $usersByRequestId = @{}
+        $end = [Math]::Min($offset + $batchSize, $reportUsers.Count)
+        for ($userIndex = $offset; $userIndex -lt $end; $userIndex++) {
+            $reportUser = $reportUsers[$userIndex]
+            $requestId = [string]($requests.Count + 1)
+            $requests.Add([pscustomobject]@{
+                id     = $requestId
+                method = "GET"
+                url    = "/users/$($reportUser.id)/authentication/methods"
+            })
+            $usersByRequestId[$requestId] = $reportUser
+        }
+
+        $batchBody = ConvertTo-Json -InputObject @{ requests = $requests.ToArray() } -Depth 5 -Compress
+        $batchResponse = Invoke-MgGraphRequest `
+            -Method POST `
+            -Uri 'https://graph.microsoft.com/beta/$batch' `
+            -Body $batchBody `
+            -ContentType "application/json" `
+            -OutputType PSObject
+        $responses = @(Get-GraphProperty $batchResponse "Responses")
+        $responsesById = @{}
+        foreach ($response in $responses) {
+            $responseId = [string](Get-GraphProperty $response "Id")
+            if (-not $responseId -or -not $usersByRequestId.ContainsKey($responseId)) {
+                throw "Microsoft Graph returned an unrecognized response to the authentication-method batch."
+            }
+            if ($responsesById.ContainsKey($responseId)) {
+                throw "Microsoft Graph returned duplicate response '$responseId' to the authentication-method batch."
+            }
+            $responsesById[$responseId] = $response
+        }
+
+        foreach ($request in $requests) {
+            $requestId = [string]$request.id
+            if (-not $responsesById.ContainsKey($requestId)) {
+                throw "Microsoft Graph omitted response '$requestId' from the authentication-method batch."
+            }
+
+            $response = $responsesById[$requestId]
+            $statusCode = [int](Get-GraphProperty $response "Status")
+            $reportUser = $usersByRequestId[$requestId]
+            $body = Get-GraphProperty $response "Body"
+            if ($statusCode -lt 200 -or $statusCode -ge 300) {
+                $errorObject = Get-GraphProperty $body "Error"
+                $errorMessage = [string](Get-GraphProperty $errorObject "Message")
+                if (-not $errorMessage) {
+                    $errorMessage = "Microsoft Graph did not return error details."
+                }
+                throw "Could not retrieve authentication methods for '$($reportUser.userPrincipalName)' (HTTP $statusCode): $errorMessage"
+            }
+            if ($null -eq $body) {
+                throw "Microsoft Graph returned no authentication-method response for '$($reportUser.userPrincipalName)'."
+            }
+            if (Get-GraphProperty $body "@odata.nextLink") {
+                throw "Microsoft Graph paged the authentication-method list for '$($reportUser.userPrincipalName)'; the report cannot safely select the latest method from a partial list."
+            }
+
+            $methodCollection = $body.PSObject.Properties["Value"]
+            if ($null -eq $methodCollection) {
+                throw "Microsoft Graph returned no authentication-method collection for '$($reportUser.userPrincipalName)'."
+            }
+            $authenticationMethods = @($methodCollection.Value)
+            $lastUsed = Get-LastUsedMfaMethod -Methods $authenticationMethods
+            $reportUser.lastUsedMfaMethod = $lastUsed.method
+            $reportUser.lastUsedDateTime = $lastUsed.lastUsedDateTime
+        }
+    }
+}
+finally {
+    if ($CollectPerUserLastUsedSignInMethod) {
+        Write-Progress -Activity "Retrieving last-used authentication methods" -Completed
+    }
+}
+
+# Retrieve tenant-wide successful sign-in counts for each supported activity period.
+$signInSummaries = [ordered]@{}
+foreach ($period in @("d7", "d30")) {
+    $summaryUri = "https://graph.microsoft.com/beta/reports/authenticationMethods/userSignInsByAuthMethodSummary(period='$period')"
+    Write-Host "Retrieving $period sign-in method summary..." -ForegroundColor Cyan
+    $summaryRows = @(Get-GraphCollectionWithProgress `
+        -Uri $summaryUri `
+        -Activity "Retrieving $period sign-in method summary")
+    $summaryCountsByMethod = @{}
+
+    foreach ($summaryRow in $summaryRows) {
+        $rawMethod = [string](Get-GraphProperty $summaryRow "AuthenticationMethod")
+        $countValue = Get-GraphProperty $summaryRow "SuccessActivityCount"
+        if (-not $rawMethod -or $null -eq $countValue) {
+            throw "Microsoft Graph returned a sign-in summary row without an authentication method or success count."
+        }
+
+        $methodKey = $rawMethod -replace "[^a-zA-Z0-9]", ""
+        if ($methodKey -ieq "password" -or $methodKey -ieq "temporaryaccesspass") {
+            continue
+        }
+
+        $method = ConvertTo-ReportMethod $rawMethod
+        $count = [long]$countValue
+        if ($summaryCountsByMethod.ContainsKey($method)) {
+            $summaryCountsByMethod[$method] += $count
+        }
+        else {
+            $summaryCountsByMethod[$method] = $count
+        }
+    }
+
+    $signInSummaries[$period] = @(
+        foreach ($method in $summaryCountsByMethod.Keys) {
+            [pscustomobject]@{
+                method = $method
+                count  = $summaryCountsByMethod[$method]
+            }
+        }
+    )
 }
 
 # Serialize the data once for embedding in the HTML; escape markup characters for safe script-tag content.
 $reportData = [pscustomobject]@{
     generatedAt = [DateTimeOffset]::Now.ToString("o")
-    signInLogsCollected = $false
+    signInSummaries = $signInSummaries
+    lastUsedMethodDataCollected = $CollectPerUserLastUsedSignInMethod
     users = @($reportUsers.ToArray())
 }
 $json = ConvertTo-Json -InputObject $reportData -Depth 8 -Compress
@@ -420,13 +627,15 @@ $html = @'
     h2 { margin: 0; font-size: 16px; }
     .subtitle, .description { margin: 0; color: var(--cp-text-muted); }
     .header-meta { display: grid; justify-items: end; gap: 7px; color: var(--cp-text-muted); font-size: 12px; }
+    .data-notice { padding: 11px 14px; margin-bottom: 16px; border: 1px solid var(--cp-warning); border-radius: .625rem; background: var(--cp-surface); color: var(--cp-text); }
+    .data-notice[hidden] { display: none; }
     .filterbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 14px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: 16px; background: var(--cp-surface); }
     .filter { display: grid; gap: 4px; }
     .filter label { color: var(--cp-text-muted); font-size: 11px; font-weight: 700; }
     .filter-label { color: var(--cp-text-muted); font-size: 11px; font-weight: 700; }
     .filter-group { flex: 1 1 100%; border: 1px solid var(--cp-border-strong); border-radius: .75rem; background: var(--cp-surface-soft); padding: 9px 12px; }
-    .filter-group summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
-    .filter-group[open] summary { margin-bottom: 9px; }
+    .filter-group > summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
+    .filter-group[open] > summary { margin-bottom: 9px; }
     .filter-group-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--cp-border); }
     select, input[type="search"] { min-width: 145px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); padding: 8px 10px; }
     .multi-filter { position: relative; min-width: 175px; }
@@ -488,6 +697,8 @@ $html = @'
     .split-number { display: block; font-size: 23px; font-weight: 750; line-height: 1.1; }
     .split-label { display: block; margin-top: 4px; color: var(--cp-text-muted); font-size: 11px; }
     .metrics { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--cp-border); }
+    .last-used-method-chart { display: grid; gap: 9px; margin-top: 13px; padding-top: 12px; border-top: 1px solid var(--cp-border); }
+    .last-used-method-chart .method-group-title { margin-bottom: 1px; }
     .metric-label { color: var(--cp-text-muted); }
     .metric-value { font-weight: 700; }
     .callout { display: flex; justify-content: space-between; align-items: center; gap: 15px; padding: 13px 15px; margin-bottom: 16px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-accent-soft); }
@@ -538,16 +749,17 @@ $html = @'
       <div>
         <div class="eyebrow">Identity &amp; access · workforce security</div>
         <h1>MFA registration &amp; sign-in</h1>
-        <p class="subtitle">MFA registration, successful MFA-required sign-ins, and workforce attributes.</p>
+        <p class="subtitle">MFA registration, tenant-wide successful sign-in summaries, optional per-user last-used MFA methods, and workforce attributes.</p>
       </div>
       <div class="header-meta"><strong>Microsoft Graph snapshot</strong><span>Generated <span id="generatedAt"></span></span></div>
     </header>
 
+    <div id="lastUsedMethodNotice" class="data-notice" role="status" hidden></div>
+
     <section class="filterbar" aria-label="Report filters">
       <div class="filter">
-        <label>Sign-in activity</label>
-        <div class="segmented" role="group" aria-label="Sign-in time range">
-          <button class="range-button" type="button" data-days="1" aria-pressed="false">1 day</button>
+        <label>Sign-in summary period</label>
+        <div class="segmented" role="group" aria-label="Sign-in summary time range">
           <button class="range-button" type="button" data-days="7" aria-pressed="false">7 days</button>
           <button class="range-button" type="button" data-days="30" aria-pressed="true">30 days</button>
         </div>
@@ -570,9 +782,18 @@ $html = @'
         </div>
       </details>
       <details class="filter-group">
-        <summary>Filter by MFA usage</summary>
+        <summary>Filter by last method used</summary>
         <div class="filter-group-content">
-          <label class="toggle"><input id="smsReadyFilter" type="checkbox"> <span id="smsFilterLabel">SMS sign-ins + authenticator or passkey</span></label>
+          <div class="filter">
+            <span class="filter-label">Last used usable MFA method</span>
+            <details class="multi-filter" id="lastUsedMethodFilter">
+              <summary id="lastUsedMethodFilterSummary" data-filter-name="Last used usable MFA method" aria-label="Last used usable MFA method: All last-used methods">All last-used methods</summary>
+              <div class="multi-filter-panel">
+                <div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div>
+                <div class="multi-filter-options" id="lastUsedMethodFilterOptions"></div>
+              </div>
+            </details>
+          </div>
         </div>
       </details>
     </section>
@@ -588,16 +809,12 @@ $html = @'
       </article>
     </section>
     <section class="card panel" style="margin-bottom:16px">
-      <div class="panel-head"><div><h2>Methods used to sign in</h2><p class="description" id="signinDescription">Authentication methods from successful sign-ins Graph marked as requiring MFA.</p></div><span class="small-note" id="signinRange"></span></div>
+      <div class="panel-head"><div><h2>Methods used to sign in</h2><p class="description" id="signinDescription">Tenant-wide successful sign-in counts by authentication method, excluding Password and Temporary Access Pass; user filters do not change these totals.</p></div><span class="small-note" id="signinRange"></span></div>
       <div id="signinChart" class="signin-list"></div>
-    </section>
-    <section class="callout">
-      <div><div class="callout-title">SMS sign-in users with an authenticator or passkey</div><div class="callout-copy" id="phoneCallout"></div></div>
-      <div id="phoneCalloutCount" class="callout-value"></div>
     </section>
     <section class="card table-panel">
       <div class="table-head">
-        <div><h2>User detail</h2><p class="description">Enabled accounts only. Employment attributes, authentication status, factors, passkeys, and recent sign-ins.</p></div>
+        <div><h2>User detail</h2><p class="description">Enabled accounts only. When collected, the last-used usable MFA method is the most recent eligible authentication method with a Graph usage timestamp.</p></div>
         <div class="table-actions">
           <input id="searchBox" type="search" aria-label="Search users" placeholder="Search name, UPN, role, company…">
           <button id="exportCsvButton" class="export-button" type="button">Export CSV</button>
@@ -608,19 +825,19 @@ $html = @'
           <thead><tr>
             <th>User</th><th>User type</th><th>Company</th><th>Job title</th><th>Department</th>
             <th>Office</th><th>Employee type</th><th>MFA status</th><th>Registered factors</th>
-            <th>Passkey</th><th>Recent MFA sign-in</th>
+            <th>Passkey</th><th>Last used usable MFA method</th>
           </tr></thead>
           <tbody id="userRows"></tbody>
         </table>
       </div>
       <div class="footer"><span id="rowCount"></span><span id="rangeFooter"></span></div>
     </section>
-    <p class="footnote">The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in log collection is temporarily disabled in this script version. “Usable alternative” includes authenticator, passkey, platform credential, OATH token, or external authentication factors. This report contains employee data; store and share it securely.</p>
+    <p class="footnote">The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in summaries are tenant-wide and independent of the per-user last-used method. When collected, per-user last-used usable MFA values exclude Password, email, security-question, QR-code, Temporary Access Pass, and phone methods whose SMS sign-in state is not supported or disallowed by policy. “Usable alternative” includes authenticator, passkey, platform credential, OATH token, or external authentication factors. This report contains employee data; store and share it securely.</p>
   </main>
   <script id="reportData" type="application/json">__REPORT_JSON__</script>
   <script>
     const DATA = JSON.parse(document.getElementById("reportData").textContent);
-    const SIGNIN_LOGS_COLLECTED = DATA.signInLogsCollected === true;
+    const hasLastUsedMethodData = DATA.lastUsedMethodDataCollected === true;
     const hasJobInfo = user =>
       [user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType]
         .some(value => String(value ?? "").trim().length > 0);
@@ -667,17 +884,9 @@ $html = @'
       ...OATH_METHODS,
       ...EXTERNAL_METHODS
     ]);
-    const hasAuthenticatorOrPasskey = methods => methods.some(method => AUTHENTICATOR_METHODS.has(method) || PASSKEY_METHODS.has(method));
     const HIDDEN_REGISTRATION_METHOD = "Temporary Access Pass (TAP)";
     let days = 30;
     const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-    const eventsInRange = user => {
-      const cutoff = Date.now() - days * 86400000;
-      return (user.signIns || []).filter(event => {
-        const time = Date.parse(event.time);
-        return Number.isFinite(time) && time >= cutoff && time <= Date.now();
-      });
-    };
     const distinct = values => [...new Set(values.filter(Boolean))].sort((a,b) => a.localeCompare(b));
     const width = (count, max) => `${max ? Math.max(count ? 3 : 0, Math.round(count / max * 100)) : 0}%`;
     const status = (yes, label) => `<span class="status ${yes ? "" : "no"}">${label}</span>`;
@@ -788,8 +997,8 @@ $html = @'
       const companyOptions = getSelectedFilterOptions("companyFilter");
       const officeOptions = getSelectedFilterOptions("officeFilter");
       const departmentOptions = getSelectedFilterOptions("departmentFilter");
+      const lastUsedMethodOptions = getSelectedFilterOptions("lastUsedMethodFilter");
       const search = document.getElementById("searchBox").value.trim().toLowerCase();
-      const smsReady = document.getElementById("smsReadyFilter").checked;
       const telephonyOnly = document.getElementById("telephonyOnlyFilter").checked;
       const telephonyAndOtherNonPlatform = document.getElementById("telephonyAndOtherNonPlatformFilter").checked;
       const softwareOathWithoutAuthenticatorPush = document.getElementById("softwareOtpFilter").checked;
@@ -798,15 +1007,14 @@ $html = @'
       const employeeAttributesWithoutMfaMethods = document.getElementById("employeeAttributesNoMfaMethodsFilter").checked;
       const includeNonCapable = document.getElementById("includeNonCapableFilter").checked;
       return DATA.users.filter(user => {
-        const signIns = eventsInRange(user);
         const methods = user.methods || [];
         const capabilityMatch = includeNonCapable || user.mfaCapable === true;
         const accountMatch = accountType === "all" || String(user.userType).toLowerCase() === accountType;
         const companyMatch = matchesSelectedOptions(user.company, companyOptions);
         const officeMatch = matchesSelectedOptions(user.officeLocation, officeOptions);
         const departmentMatch = matchesSelectedOptions(user.department, departmentOptions);
+        const lastUsedMethodMatch = matchesSelectedOptions(user.lastUsedMfaMethod, lastUsedMethodOptions);
         const employmentMatch = companyMatch && officeMatch && departmentMatch;
-        const smsMatch = !SIGNIN_LOGS_COLLECTED || !smsReady || (signIns.some(event => (event.methods || []).includes("SMS")) && hasAuthenticatorOrPasskey(user.methods || []));
         const telephonyOnlyMatch = !telephonyOnly || (methods.length > 0 && methods.every(method => REGISTERED_PHONE_METHODS.has(method)));
         const telephonyAndOtherNonPlatformMatch = !telephonyAndOtherNonPlatform ||
           (methods.some(method => REGISTERED_PHONE_METHODS.has(method)) &&
@@ -819,10 +1027,10 @@ $html = @'
           (methods.some(method => REGISTERED_PHONE_METHODS.has(method)) && methods.some(method => PLATFORM_CREDENTIAL_METHODS.has(method)));
         const employeeAttributesWithoutMfaMethodsMatch = !employeeAttributesWithoutMfaMethods ||
           (hasJobInfo(user) && methods.length === 0);
-        const searchable = [user.displayName,user.userPrincipalName,user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType,user.userType,...methods].join(" ").toLowerCase();
-        return capabilityMatch && accountMatch && employmentMatch && smsMatch && telephonyOnlyMatch &&
+        const searchable = [user.displayName,user.userPrincipalName,user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType,user.userType,user.lastUsedMfaMethod,...methods].join(" ").toLowerCase();
+        return capabilityMatch && accountMatch && employmentMatch && telephonyOnlyMatch &&
           telephonyAndOtherNonPlatformMatch && telephonyAndPlatformMethodsMatch && softwareOathMatch && platformCredentialOnlyMatch &&
-          employeeAttributesWithoutMfaMethodsMatch && searchable.includes(search);
+          employeeAttributesWithoutMfaMethodsMatch && lastUsedMethodMatch && searchable.includes(search);
       }).sort(compareDisplayName);
     }
 
@@ -831,10 +1039,10 @@ $html = @'
       clearMultiFilter("companyFilter", "All companies");
       clearMultiFilter("officeFilter", "All offices");
       clearMultiFilter("departmentFilter", "All departments");
+      clearMultiFilter("lastUsedMethodFilter", "All last-used methods");
 
       document.getElementById("includeNonCapableFilter").checked = false;
       [
-        "smsReadyFilter",
         "telephonyOnlyFilter",
         "telephonyAndOtherNonPlatformFilter",
         "telephonyPlatformMethodsFilter",
@@ -866,19 +1074,16 @@ $html = @'
       const headers = [
         "Display name", "User principal name", "User type", "Account", "Company", "Job title",
         "Department", "Office location", "Employee type", "MFA status", "Registered factors",
-        "Passkey", "Recent MFA sign-in"
+        "Passkey", "Last used usable MFA method"
       ];
       const rows = users.map(user => {
         const account = user.accountEnabled === null ? "Unknown" : user.accountEnabled ? "Enabled" : "Disabled";
         const mfaStatus = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
-        let recentSignIn = "Not collected";
-        if (SIGNIN_LOGS_COLLECTED) {
-          const recent = eventsInRange(user).sort((a,b) => Date.parse(b.time) - Date.parse(a.time));
-          const latest = recent[0];
-          recentSignIn = latest
-            ? `${(latest.methods || []).join(", ") || "MFA method unavailable"}; ${recent.length} sign-in${recent.length === 1 ? "" : "s"}; ${new Date(latest.time).toLocaleString()}`
-            : "No activity";
-        }
+        const lastUsedMethod = !hasLastUsedMethodData
+          ? "Not collected"
+          : user.lastUsedMfaMethod
+            ? `${user.lastUsedMfaMethod}; ${user.lastUsedDateTime ? new Date(user.lastUsedDateTime).toLocaleString() : "date unavailable"}`
+            : "No last-used method reported";
         return [
           user.displayName,
           user.userPrincipalName,
@@ -892,7 +1097,7 @@ $html = @'
           mfaStatus,
           (user.methods || []).join("; "),
           user.hasPasskey ? "Yes" : "No",
-          recentSignIn
+          lastUsedMethod
         ];
       });
       const csv = [headers, ...rows].map(row => row.map(csvCell).join(",")).join("\r\n");
@@ -920,11 +1125,16 @@ $html = @'
       const mobileUsers = filtered.filter(user => (user.methods || []).some(method => ["Mobile phone (SMS or voice call)","Alternate mobile phone"].includes(method)));
       const officeUsers = filtered.filter(user => (user.methods || []).includes("Office phone (voice call)"));
       const withAlternative = phoneUsers.filter(user => (user.methods || []).some(method => ALTERNATIVES.has(method))).length;
-      const inRangeSignIns = filtered.flatMap(user => eventsInRange(user).map(event => ({...event,userId:user.id})));
-      const smsUsers = filtered.filter(user => eventsInRange(user).some(event => (event.methods || []).includes("SMS")));
-      const voiceUsers = filtered.filter(user => eventsInRange(user).some(event => (event.methods || []).some(method => ["Voice call","Voice call (mobile)","Alternate mobile voice","Office phone (voice)"].includes(method))));
-      const smsWithAlternative = smsUsers.filter(user => hasAuthenticatorOrPasskey(user.methods || [])).length;
-      const voiceWithAlternative = voiceUsers.filter(user => (user.methods || []).some(method => ALTERNATIVES.has(method))).length;
+      const lastUsedMethodCounts = new Map();
+      if (hasLastUsedMethodData) {
+        filtered.forEach(user => {
+          const method = user.lastUsedMfaMethod || "No last-used method reported";
+          lastUsedMethodCounts.set(method, (lastUsedMethodCounts.get(method) || 0) + 1);
+        });
+      }
+      const lastUsedMethodStats = [...lastUsedMethodCounts.entries()]
+        .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]));
+      const maxLastUsedMethod = Math.max(1, ...lastUsedMethodStats.map(([,count]) => count));
       const methodCounts = [...new Set([...METHODS,...filtered.flatMap(user => user.methods || []).filter(method => !METHODS.includes(method) && method !== HIDDEN_REGISTRATION_METHOD)])]
         .map(method => [method,filtered.filter(user => (user.methods || []).includes(method)).length]);
       const methodCountByName = new Map(methodCounts);
@@ -954,66 +1164,65 @@ $html = @'
           <span class="metric-label">Office phone registered (voice)</span><span class="metric-value">${officeUsers.length}</span>
           <span class="metric-label">Phone-factor users with another usable method</span><span class="metric-value">${withAlternative}</span>
           <span class="metric-label">Phone-factor users without another usable method</span><span class="metric-value">${phoneUsers.length - withAlternative}</span>
-          <span class="metric-label">Users who signed in with SMS</span><span class="metric-value">${SIGNIN_LOGS_COLLECTED ? smsUsers.length : "—"}</span>
-          <span class="metric-label">SMS users with authenticator or passkey</span><span class="metric-value">${SIGNIN_LOGS_COLLECTED ? smsWithAlternative : "—"}</span>
-          <span class="metric-label">Users who signed in with voice</span><span class="metric-value">${SIGNIN_LOGS_COLLECTED ? voiceUsers.length : "—"}</span>
-          <span class="metric-label">Voice users with another usable method</span><span class="metric-value">${SIGNIN_LOGS_COLLECTED ? voiceWithAlternative : "—"}</span>
+        </div>
+        <div class="last-used-method-chart">
+          <h3 class="method-group-title">Users by last-used usable MFA method</h3>
+          ${!hasLastUsedMethodData
+            ? `<div class="empty">Per-user last-used sign-in method data was not collected for this report.</div>`
+            : lastUsedMethodStats.length ? lastUsedMethodStats.map(([method,count]) =>
+            `<div class="method-row"><span class="method-name">${escapeHtml(method)}</span><div class="bar-track"><div class="bar-fill" style="width:${width(count,maxLastUsedMethod)}"></div></div><span class="count">${count}</span></div>`
+          ).join("") : `<div class="empty">No users match the selected filters.</div>`}
         </div>`;
-      document.getElementById("phoneCalloutCount").textContent = SIGNIN_LOGS_COLLECTED ? `${smsWithAlternative} / ${smsUsers.length}` : "Not collected";
-      document.getElementById("phoneCallout").textContent = SIGNIN_LOGS_COLLECTED
-        ? `${smsWithAlternative} of ${smsUsers.length} users signing in with SMS have Microsoft Authenticator or a passkey registered.`
-        : "Sign-in log retrieval is temporarily disabled; SMS sign-in usage cannot be calculated.";
 
-      const byMethod = new Map();
-      inRangeSignIns.forEach(event => (event.methods || []).forEach(method => {
-        if (!byMethod.has(method)) byMethod.set(method,{signIns:new Set(),users:new Set()});
-        byMethod.get(method).signIns.add(event.id);
-        byMethod.get(method).users.add(event.userId);
-      }));
-      const signInStats = [...byMethod.entries()].map(([method,item]) => [method,{count:item.signIns.size,users:item.users.size}]).sort((a,b) => b[1].count - a[1].count);
-      const maxSignIn = Math.max(1,...signInStats.map(([,item]) => item.count));
-      document.getElementById("signinRange").textContent = SIGNIN_LOGS_COLLECTED ? `${signInIds.size.toLocaleString()} successful sign-ins` : "Not collected";
-      document.getElementById("signinDescription").textContent = SIGNIN_LOGS_COLLECTED
-        ? "Authentication methods from successful sign-ins Graph marked as requiring MFA."
-        : "Sign-in log retrieval is temporarily disabled.";
-      document.getElementById("signinChart").innerHTML = SIGNIN_LOGS_COLLECTED && signInStats.length ? signInStats.map(([method,item]) =>
-        `<div class="signin-row"><span class="method-name">${escapeHtml(method)}</span><div class="bar-track"><div class="bar-fill ${method === "Passkey" || method === "FIDO2 security key" ? "success" : method === "SMS" || method.startsWith("Voice") ? "warning" : ""}" style="width:${width(item.count,maxSignIn)}"></div></div><span class="signin-count">${item.count} sign-ins</span><span class="signin-users">${item.users} users</span></div>`
-      ).join("") : `<div class="empty">${SIGNIN_LOGS_COLLECTED ? `No successful MFA-required sign-ins in the last ${days} day${days === 1 ? "" : "s"}.` : "Sign-in log collection is paused."}</div>`;
+      const signInStats = (DATA.signInSummaries?.[`d${days}`] || [])
+        .map(item => [item.method,Number(item.count)])
+        .filter(([,count]) => Number.isFinite(count) && count > 0)
+        .sort((a,b) => b[1] - a[1]);
+      const maxSignIn = Math.max(1,...signInStats.map(([,count]) => count));
+      document.getElementById("signinRange").textContent = `${days}-day tenant-wide summary`;
+      document.getElementById("signinDescription").textContent =
+        "Successful sign-in counts by authentication method across the tenant, excluding Password and Temporary Access Pass; user filters do not change these totals.";
+      document.getElementById("signinChart").innerHTML = signInStats.length ? signInStats.map(([method,item]) =>
+        `<div class="signin-row"><span class="method-name">${escapeHtml(method)}</span><div class="bar-track"><div class="bar-fill ${method === "Passkey" || method === "FIDO2 security key" ? "success" : method === "SMS" || method.startsWith("Voice") ? "warning" : ""}" style="width:${width(item,maxSignIn)}"></div></div><span class="signin-count">${item.toLocaleString()} successful sign-ins</span></div>`
+      ).join("") : `<div class="empty">No successful sign-in methods reported for the selected ${days}-day period.</div>`;
 
       const displayUsers = filtered;
       document.getElementById("userRows").innerHTML = displayUsers.length ? displayUsers.map(user => {
-        const recent = eventsInRange(user).sort((a,b) => Date.parse(b.time) - Date.parse(a.time));
         const factors = user.methods?.length ? `<div class="chips">${user.methods.map(method => `<span class="chip ${PASSKEY_METHODS.has(method) ? "passkey" : ""}">${escapeHtml(method)}</span>`).join("")}</div>` : `<span class="secondary">${user.mfaCapable === null ? "Not reported" : "No factors listed"}</span>`;
         const mfaLabel = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
         const passkeyLabel = user.mfaCapable === null ? "Unknown" : (user.hasPasskey ? "Yes" : "No");
-        const latest = recent[0];
-        const latestMethod = latest ? (latest.methods || []).join(", ") : "";
-        const recentText = !SIGNIN_LOGS_COLLECTED
+        const lastUsedText = !hasLastUsedMethodData
           ? `<span class="secondary">Not collected</span>`
-          : latest ? `<strong>${escapeHtml(latestMethod || "MFA method unavailable")}</strong><div class="secondary">${recent.length} sign-in${recent.length === 1 ? "" : "s"} · ${new Date(latest.time).toLocaleString()}</div>` : `<span class="secondary">No activity</span>`;
+          : user.lastUsedMfaMethod
+            ? `<strong>${escapeHtml(user.lastUsedMfaMethod)}</strong><div class="secondary">${user.lastUsedDateTime ? new Date(user.lastUsedDateTime).toLocaleString() : "Date unavailable"}</div>`
+            : `<span class="secondary">No last-used method reported</span>`;
         return `<tr>
           <td><div class="person-name">${escapeHtml(user.displayName || "—")}</div><div class="secondary">${escapeHtml(user.userPrincipalName || "")}</div></td>
           <td>${escapeHtml(user.userType || "Unknown")}</td><td>${escapeHtml(user.company || "—")}</td>
           <td>${escapeHtml(user.jobTitle || "—")}</td><td>${escapeHtml(user.department || "—")}</td>
           <td>${escapeHtml(user.officeLocation || "—")}</td><td>${escapeHtml(user.employeeType || "—")}</td>
           <td>${status(user.mfaRegistered === true, mfaLabel)}</td><td>${factors}</td>
-          <td>${status(user.hasPasskey, passkeyLabel)}</td><td>${recentText}</td>
+          <td>${status(user.hasPasskey, passkeyLabel)}</td><td>${lastUsedText}</td>
         </tr>`;
       }).join("") : `<tr><td class="empty" colspan="11">No users match the selected filters.</td></tr>`;
       document.getElementById("rowCount").textContent = `Showing ${displayUsers.length.toLocaleString()} users`;
-      document.getElementById("rangeFooter").textContent = SIGNIN_LOGS_COLLECTED ? `Rolling ${days}-day activity window` : "Sign-in log collection paused";
+      document.getElementById("rangeFooter").textContent = `Sign-in summary period: last ${days} days`;
     }
 
     document.getElementById("generatedAt").textContent = new Date(DATA.generatedAt).toLocaleString();
     document.getElementById("clearFiltersButton").addEventListener("click", clearAllFilters);
-    if (!SIGNIN_LOGS_COLLECTED) {
-      document.querySelectorAll(".range-button").forEach(button => { button.disabled = true; });
-      document.getElementById("smsReadyFilter").disabled = true;
-      document.getElementById("smsFilterLabel").textContent = "SMS sign-in filter temporarily disabled";
+    if (!hasLastUsedMethodData) {
+      const notice = document.getElementById("lastUsedMethodNotice");
+      notice.hidden = false;
+      notice.textContent = "Per-user last-used sign-in method data was not collected. The table shows “Not collected,” and the per-user method filter and breakdown are unavailable. Rerun with -CollectPerUserLastUsedSignInMethod $true to include this data.";
+      document.getElementById("lastUsedMethodFilter").closest(".filter-group").hidden = true;
     }
     populateMultiFilter("companyFilter","company","No company info","All companies");
     populateMultiFilter("officeFilter","officeLocation","No office location","All offices");
     populateMultiFilter("departmentFilter","department","No department","All departments");
+    if (hasLastUsedMethodData) {
+      populateMultiFilter("lastUsedMethodFilter","lastUsedMfaMethod","No last-used method reported","All last-used methods");
+    }
     document.addEventListener("click", closeMultiFiltersOnOutsideClick);
     document.addEventListener("keydown", closeMultiFilterOnEscape);
     document.querySelectorAll(".range-button").forEach(button => button.addEventListener("click",() => {
@@ -1021,7 +1230,7 @@ $html = @'
       document.querySelectorAll(".range-button").forEach(item => item.setAttribute("aria-pressed",String(item === button)));
       render();
     }));
-    ["typeFilter","includeNonCapableFilter","smsReadyFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
+    ["typeFilter","includeNonCapableFilter","telephonyOnlyFilter","telephonyAndOtherNonPlatformFilter","telephonyPlatformMethodsFilter","platformCredentialOnlyFilter","softwareOtpFilter","employeeAttributesNoMfaMethodsFilter"].forEach(id => document.getElementById(id).addEventListener("change",render));
     document.getElementById("searchBox").addEventListener("input",render);
     document.getElementById("exportCsvButton").addEventListener("click",exportFilteredUsers);
     render();
@@ -1041,5 +1250,12 @@ if (-not (Test-Path -LiteralPath $outputDirectory -PathType Container)) {
 
 Write-Host ""
 Write-Host "HTML report created: $resolvedOutputPath" -ForegroundColor Green
-Write-Host "Users included: $($reportUsers.Count); authentication registration records: $($registrationRows.Count); sign-in logs: not collected (temporarily disabled)."
+$lastUsedMethodSummary = if ($CollectPerUserLastUsedSignInMethod) {
+    $usersWithLastUsedMethod = @($reportUsers | Where-Object { $_.lastUsedMfaMethod }).Count
+    "users with a last-used MFA method: $usersWithLastUsedMethod"
+}
+else {
+    "per-user last-used sign-in method data: not collected"
+}
+Write-Host "Users included: $($reportUsers.Count); authentication registration records: $($registrationRows.Count); $lastUsedMethodSummary; summary periods: 7 and 30 days."
 Write-Warning "The report contains employee data. Protect the HTML file and share it only with authorized recipients."

@@ -1,13 +1,14 @@
 ## Generate MFA Security Report
 
-Creates a standalone HTML report of enabled Microsoft Entra users and their MFA registrations. The script reads user profiles (including jobe related data) and authentication-method registration details from Microsoft Graph, joins the records by user ID, and generates a report with filters, registration summaries, and CSV export.
+Creates a standalone HTML report of enabled Microsoft Entra users, their MFA registrations, and tenant-wide successful sign-in counts by authentication method. Per-user last-used MFA method data is optional.
 
-The company, office location, and department dropdowns support multiple selections with checkboxes. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included.
+The company, office location, and department dropdowns support multiple selections with checkboxes. When per-user last-used method collection is enabled, its dropdown also supports multiple selections. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included. User-based charts, summaries, the table, and CSV export respond to these filters. The Passkeys & phone factors section includes a filtered count by last-used method; tenant-wide sign-in totals remain unchanged by user filters.
 
 ## Requirements
 
 - Microsoft Graph PowerShell SDK
 - Delegated Microsoft Graph permissions: `User.Read.All` and `AuditLog.Read.All`
+- To collect per-user last-used methods: `UserAuthenticationMethod.Read.All` and a supported Microsoft Entra role (Global Reader, Authentication Administrator, or Privileged Authentication Administrator)
 
 ## Run
 
@@ -15,6 +16,20 @@ From this folder, run:
 
 ```powershell
 .\Get-MfaSecurityReport.ps1
+```
+
+The script asks whether to collect per-user last-used sign-in methods. Press **Enter** to skip collection (the default). Collecting this data makes authentication-method requests for every enabled user and may take a very long time in large tenants.
+
+To collect the optional data without a prompt, pass:
+
+```powershell
+.\Get-MfaSecurityReport.ps1 -CollectPerUserLastUsedSignInMethod $true
+```
+
+To explicitly skip collection and the prompt, pass `$false`:
+
+```powershell
+.\Get-MfaSecurityReport.ps1 -CollectPerUserLastUsedSignInMethod $false
 ```
 
 By default, the report is written as `Mfa-Security-Report.html` in the current directory. Set a different output path with:
@@ -25,12 +40,16 @@ By default, the report is written as `Mfa-Security-Report.html` in the current d
 
 ## Notes
 
-- Sign-in log collection is currently disabled, so sign-in activity and SMS sign-in usage are not included.
+- Tenant-wide sign-in method counts are requested for 7 and 30 days and are not narrowed by user profile filters.
+- Password and Temporary Access Pass (`temporaryAccessPass`) are excluded from the "Methods used to sign in" summaries.
+- When collected, a user's last-used method is the eligible registered method with the newest `lastUsedDateTime` from `/beta/users/{id}/authentication/methods`. Password, email, security-question, QR-code, and Temporary Access Pass methods are excluded; methods without a usage timestamp are ignored. If collection is skipped, the report marks the data as **Not collected** and omits the per-user method filter and breakdown.
+- The script batches per-user method requests in groups of 20. Microsoft Graph cautions against iterating the authentication-method API across an entire population for auditing; large tenants may take a very long time or encounter throttling.
+- Sign-in summaries and per-user authentication-method details use Microsoft Graph beta APIs, which are subject to change.
 - The generated report contains employee data. Store it securely and share it only with authorized recipients.
 
 ## Sample mockup
 
-The sample uses fictional data and is for preview purposes only.
+The sample uses fictional data and previews the report with optional per-user last-used method collection enabled.
 
 [Open the sample MFA security report mockup](Mfa-Security-Report-Mockup.html)
 
