@@ -247,15 +247,6 @@ function Get-LastUsedMfaMethod {
         if ($excludedTypes -contains $type.ToLowerInvariant()) {
             continue
         }
-        if ($type.Equals(
-                "#microsoft.graph.phoneauthenticationmethod",
-                [System.StringComparison]::OrdinalIgnoreCase
-            )) {
-            $smsSignInState = [string](Get-GraphProperty $method "SmsSignInState")
-            if ($smsSignInState.Trim() -in @("notSupported", "notAllowedByPolicy")) {
-                continue
-            }
-        }
 
         $lastUsedValue = Get-GraphProperty $method "LastUsedDateTime"
         if ($null -eq $lastUsedValue -or [string]::IsNullOrWhiteSpace([string]$lastUsedValue)) {
@@ -785,9 +776,9 @@ $html = @'
         <summary>Filter by last method used</summary>
         <div class="filter-group-content">
           <div class="filter">
-            <span class="filter-label">Last used usable MFA method</span>
+            <span class="filter-label">Last used sign-in method</span>
             <details class="multi-filter" id="lastUsedMethodFilter">
-              <summary id="lastUsedMethodFilterSummary" data-filter-name="Last used usable MFA method" aria-label="Last used usable MFA method: All last-used methods">All last-used methods</summary>
+              <summary id="lastUsedMethodFilterSummary" data-filter-name="Last used sign-in method" aria-label="Last used sign-in method: All last-used methods">All last-used methods</summary>
               <div class="multi-filter-panel">
                 <div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div>
                 <div class="multi-filter-options" id="lastUsedMethodFilterOptions"></div>
@@ -814,7 +805,7 @@ $html = @'
     </section>
     <section class="card table-panel">
       <div class="table-head">
-        <div><h2>User detail</h2><p class="description">Enabled accounts only. When collected, the last-used usable MFA method is the most recent eligible authentication method with a Graph usage timestamp.</p></div>
+        <div><h2>User detail</h2><p class="description">Enabled accounts only. When collected, the last-used method is the most recent eligible authentication method with a Graph usage timestamp.</p></div>
         <div class="table-actions">
           <input id="searchBox" type="search" aria-label="Search users" placeholder="Search name, UPN, role, company…">
           <button id="exportCsvButton" class="export-button" type="button">Export CSV</button>
@@ -825,14 +816,14 @@ $html = @'
           <thead><tr>
             <th>User</th><th>User type</th><th>Company</th><th>Job title</th><th>Department</th>
             <th>Office</th><th>Employee type</th><th>MFA status</th><th>Registered factors</th>
-            <th>Passkey</th><th>Last used usable MFA method</th>
+            <th>Passkey</th><th>Last used sign-in method</th>
           </tr></thead>
           <tbody id="userRows"></tbody>
         </table>
       </div>
       <div class="footer"><span id="rowCount"></span><span id="rangeFooter"></span></div>
     </section>
-    <p class="footnote">The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in summaries are tenant-wide and independent of the per-user last-used method. When collected, per-user last-used usable MFA values exclude Password, email, security-question, QR-code, Temporary Access Pass, and phone methods whose SMS sign-in state is not supported or disallowed by policy. “Usable alternative” includes authenticator, passkey, platform credential, OATH token, or external authentication factors. This report contains employee data; store and share it securely.</p>
+    <p class="footnote">The report identifies a mobile-phone method but cannot establish whether SMS, voice, or both are enabled. Sign-in summaries are tenant-wide and independent of the per-user last-used method. When collected, per-user last-used values exclude Password, email, security-question, QR-code, and Temporary Access Pass methods. “Usable alternative” includes authenticator, passkey, platform credential, OATH token, or external authentication factors. This report contains employee data; store and share it securely.</p>
   </main>
   <script id="reportData" type="application/json">__REPORT_JSON__</script>
   <script>
@@ -1074,7 +1065,7 @@ $html = @'
       const headers = [
         "Display name", "User principal name", "User type", "Account", "Company", "Job title",
         "Department", "Office location", "Employee type", "MFA status", "Registered factors",
-        "Passkey", "Last used usable MFA method"
+        "Passkey", "Last used sign-in method"
       ];
       const rows = users.map(user => {
         const account = user.accountEnabled === null ? "Unknown" : user.accountEnabled ? "Enabled" : "Disabled";
@@ -1166,7 +1157,7 @@ $html = @'
           <span class="metric-label">Phone-factor users without another usable method</span><span class="metric-value">${phoneUsers.length - withAlternative}</span>
         </div>
         <div class="last-used-method-chart">
-          <h3 class="method-group-title">Users by last-used usable MFA method</h3>
+          <h3 class="method-group-title">Users by last-used sign-in method</h3>
           ${!hasLastUsedMethodData
             ? `<div class="empty">Per-user last-used sign-in method data was not collected for this report.</div>`
             : lastUsedMethodStats.length ? lastUsedMethodStats.map(([method,count]) =>
