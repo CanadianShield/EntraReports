@@ -5,13 +5,18 @@ Creates a standalone HTML report of enabled Entra users and their MFA registrati
 .DESCRIPTION
 Reads enabled user profiles and authentication-method registration details from
 Microsoft Graph, joins the records by user ID, and writes a self-contained HTML
-report. The report includes filters, registration summaries, tenant-wide
-successful sign-in counts, optional per-user last-used MFA methods, and CSV
-export.
+report. Optionally limits user data to members of an Entra group. The report
+includes filters, registration summaries, successful sign-in counts when
+available, optional per-user last-used MFA methods, and CSV export.
 
 .PARAMETER OutputPath
 Full path for the generated HTML file. Defaults to Mfa-Security-Report.html in
 the current directory.
+
+.PARAMETER GroupId
+Entra group object ID to limit the report to that group's direct and nested
+user members. If omitted, the script prompts for a group ID; press Enter to
+include all enabled users.
 
 .PARAMETER CollectPerUserLastUsedSignInMethod
 Collect each user's most recently used MFA method. If omitted, the script asks
@@ -23,20 +28,26 @@ and defaults to not collecting. This may take a very long time in large tenants.
 .EXAMPLE
 .\Get-MfaSecurityReport.ps1 -CollectPerUserLastUsedSignInMethod $true
 
+.EXAMPLE
+.\Get-MfaSecurityReport.ps1 -GroupId '00000000-0000-0000-0000-000000000000'
+
 .NOTES
 Requires the Microsoft Graph PowerShell SDK and delegated User.Read.All and
-AuditLog.Read.All permissions. Collecting per-user authentication-method
-details additionally requires UserAuthenticationMethod.Read.All and a
-supported Entra role: Global Reader, Authentication Administrator, or
-Privileged Authentication Administrator. Sign-in summaries and per-user
+AuditLog.Read.All permissions. Group-scoped reports additionally require
+GroupMember.Read.All. Collecting per-user authentication-method details
+additionally requires UserAuthenticationMethod.Read.All and a supported Entra
+role: Global Reader, Authentication Administrator, or Privileged
+Authentication Administrator. Sign-in summaries and per-user
 authentication-method details use Microsoft Graph beta APIs, which are subject
-to change.
+to change. Group-scoped reports omit sign-in summaries because the available
+summary API returns tenant-wide totals.
 The output contains employee data and should be stored and shared securely.
 #>
 [CmdletBinding()]
 param(
     [string]$OutputPath = (Join-Path -Path (Get-Location).Path -ChildPath "Mfa-Security-Report.html"),
-    [bool]$CollectPerUserLastUsedSignInMethod = $false
+    [bool]$CollectPerUserLastUsedSignInMethod = $false,
+    [string]$GroupId
 )
 
 # Fail on invalid state and stop on command errors instead of generating an incomplete report.
@@ -54,8 +65,21 @@ if ($missingCommands.Count -gt 0) {
     throw "Microsoft Graph PowerShell commands are missing: $($missingCommands -join ', '). Install the SDK with: Install-Module Microsoft.Graph -Scope CurrentUser"
 }
 
+if (-not $PSBoundParameters.ContainsKey("GroupId")) {
+    $GroupId = Read-Host "Enter an Entra group ID to limit the report (press Enter for all enabled users)"
+}
+$normalizedGroupId = $null
+if (-not [string]::IsNullOrWhiteSpace($GroupId)) {
+    $parsedGroupId = [guid]::Empty
+    if (-not [guid]::TryParse($GroupId.Trim(), [ref]$parsedGroupId)) {
+        throw "GroupId must be a valid Entra group object ID (GUID)."
+    }
+    $normalizedGroupId = $parsedGroupId.ToString()
+}
+
 if (-not $PSBoundParameters.ContainsKey("CollectPerUserLastUsedSignInMethod")) {
-    Write-Warning "Collecting per-user last-used sign-in methods requests authentication-method data for every enabled user and may take a really long time in large tenants."
+    $collectionScope = if ($normalizedGroupId) { "every enabled user in the selected group" } else { "every enabled user" }
+    Write-Warning "Collecting per-user last-used sign-in methods requests authentication-method data for $collectionScope and may take a really long time."
     $collectResponse = $null
     while ($collectResponse -notin @("y", "yes", "n", "no", "")) {
         $collectResponse = (Read-Host "Include per-user last-used sign-in method data? [y/N]").Trim().ToLowerInvariant()
@@ -66,7 +90,7 @@ if (-not $PSBoundParameters.ContainsKey("CollectPerUserLastUsedSignInMethod")) {
     $CollectPerUserLastUsedSignInMethod = $collectResponse -in @("y", "yes")
 }
 elseif ($CollectPerUserLastUsedSignInMethod) {
-    Write-Warning "Collecting per-user last-used sign-in methods may take a really long time in large tenants."
+    Write-Warning "Collecting per-user last-used sign-in methods may take a really long time."
 }
 
 function Get-GraphProperty {
@@ -277,8 +301,11 @@ function Get-LastUsedMfaMethod {
 }
 
 
-# Read directory profiles and registration reports; request the additional scope only when needed.
+# Read directory profiles and registration reports; request additional scopes only when needed.
 $scopes = @("User.Read.All", "AuditLog.Read.All")
+if ($normalizedGroupId) {
+    $scopes += "GroupMember.Read.All"
+}
 if ($CollectPerUserLastUsedSignInMethod) {
     $scopes += "UserAuthenticationMethod.Read.All"
 }
@@ -310,19 +337,109 @@ $registrationProperties = @(
 )
 $hiddenRegistrationMethods = @("Email OTP", "Security questions")
 Write-Host "Retrieving user accounts..." -ForegroundColor Cyan
-# Filter disabled accounts at the source so they are excluded from every report view.
-$userUri = 'https://graph.microsoft.com/v1.0/users?$filter=' +
-    [uri]::EscapeDataString("accountEnabled eq true") +
-    '&$select=' + [uri]::EscapeDataString(($userProperties -join ','))
-$allUsers = @(Get-GraphCollectionWithProgress -Uri $userUri -Activity "Retrieving user accounts")
-$selectedUsers = @($allUsers)
+if ($normalizedGroupId) {
+    Write-Host "Retrieving users in group $normalizedGroupId, including nested groups..." -ForegroundColor Cyan
+    $groupUserUri = "https://graph.microsoft.com/v1.0/groups/$normalizedGroupId/transitiveMembers/microsoft.graph.user?`$select=" +
+        [uri]::EscapeDataString(($userProperties -join ','))
+    $selectedUsers = @(Get-GraphCollectionWithProgress -Uri $groupUserUri -Activity "Retrieving group users" |
+        Where-Object { (Get-GraphProperty $_ "AccountEnabled") -eq $true })
+}
+else {
+    # Filter disabled accounts at the source so they are excluded from every report view.
+    $userUri = 'https://graph.microsoft.com/v1.0/users?$filter=' +
+        [uri]::EscapeDataString("accountEnabled eq true") +
+        '&$select=' + [uri]::EscapeDataString(($userProperties -join ','))
+    $selectedUsers = @(Get-GraphCollectionWithProgress -Uri $userUri -Activity "Retrieving user accounts")
+}
 
 Write-Host "Retrieving authentication registration records..." -ForegroundColor Cyan
-$registrationUri = 'https://graph.microsoft.com/beta/reports/authenticationMethods/userRegistrationDetails?$select=' +
-    [uri]::EscapeDataString(($registrationProperties -join ','))
-$registrationRows = @(Get-GraphCollectionWithProgress `
-    -Uri $registrationUri `
-    -Activity "Retrieving MFA registration report")
+if ($normalizedGroupId) {
+    $registrationRows = [System.Collections.Generic.List[object]]::new()
+    $registrationBatchSize = 20
+    $registrationBatchCount = [int][Math]::Ceiling($selectedUsers.Count / [double]$registrationBatchSize)
+    for ($offset = 0; $offset -lt $selectedUsers.Count; $offset += $registrationBatchSize) {
+        $batchNumber = [int]($offset / $registrationBatchSize) + 1
+        Write-Progress -Activity "Retrieving group MFA registration records" -Status (
+            "Request batch {0} of {1}." -f $batchNumber, $registrationBatchCount
+        )
+
+        $requests = [System.Collections.Generic.List[object]]::new()
+        $usersByRequestId = @{}
+        $end = [Math]::Min($offset + $registrationBatchSize, $selectedUsers.Count)
+        for ($userIndex = $offset; $userIndex -lt $end; $userIndex++) {
+            $user = $selectedUsers[$userIndex]
+            $userPrincipalName = [string](Get-GraphProperty $user "UserPrincipalName")
+            if ([string]::IsNullOrWhiteSpace($userPrincipalName)) {
+                throw "A user in group '$normalizedGroupId' has no user principal name; registration data cannot be safely retrieved."
+            }
+            $escapedUpn = $userPrincipalName.Replace("'", "''")
+            $requestUri = '/reports/authenticationMethods/userRegistrationDetails?$filter=' +
+                [uri]::EscapeDataString("userPrincipalName eq '$escapedUpn'") +
+                '&$select=' + [uri]::EscapeDataString(($registrationProperties -join ','))
+            $requestId = [string]($requests.Count + 1)
+            $requests.Add([pscustomobject]@{
+                id     = $requestId
+                method = "GET"
+                url    = $requestUri
+            })
+            $usersByRequestId[$requestId] = $user
+        }
+
+        $batchBody = ConvertTo-Json -InputObject @{ requests = $requests.ToArray() } -Depth 5 -Compress
+        $batchResponse = Invoke-MgGraphRequest `
+            -Method POST `
+            -Uri 'https://graph.microsoft.com/beta/$batch' `
+            -Body $batchBody `
+            -ContentType "application/json" `
+            -OutputType PSObject
+        $responsesById = @{}
+        foreach ($response in @(Get-GraphProperty $batchResponse "Responses")) {
+            $responseId = [string](Get-GraphProperty $response "Id")
+            if (-not $responseId -or -not $usersByRequestId.ContainsKey($responseId) -or $responsesById.ContainsKey($responseId)) {
+                throw "Microsoft Graph returned an unrecognized or duplicate response to the group registration batch."
+            }
+            $responsesById[$responseId] = $response
+        }
+
+        foreach ($request in $requests) {
+            $requestId = [string]$request.id
+            if (-not $responsesById.ContainsKey($requestId)) {
+                throw "Microsoft Graph omitted response '$requestId' from the group registration batch."
+            }
+            $response = $responsesById[$requestId]
+            $statusCode = [int](Get-GraphProperty $response "Status")
+            $user = $usersByRequestId[$requestId]
+            $body = Get-GraphProperty $response "Body"
+            if ($statusCode -lt 200 -or $statusCode -ge 300) {
+                $errorObject = Get-GraphProperty $body "Error"
+                $errorMessage = [string](Get-GraphProperty $errorObject "Message")
+                if (-not $errorMessage) {
+                    $errorMessage = "Microsoft Graph did not return error details."
+                }
+                throw "Could not retrieve MFA registration details for '$($user.UserPrincipalName)' (HTTP $statusCode): $errorMessage"
+            }
+            if (Get-GraphProperty $body "@odata.nextLink") {
+                throw "Microsoft Graph paged the MFA registration details for '$($user.UserPrincipalName)'; the report cannot safely use a partial result."
+            }
+            $registrationCollection = $body.PSObject.Properties["Value"]
+            if ($null -eq $registrationCollection) {
+                throw "Microsoft Graph returned no registration collection for '$($user.UserPrincipalName)'."
+            }
+            foreach ($registration in @($registrationCollection.Value)) {
+                $registrationRows.Add($registration)
+            }
+        }
+    }
+    Write-Progress -Activity "Retrieving group MFA registration records" -Completed
+    $registrationRows = $registrationRows.ToArray()
+}
+else {
+    $registrationUri = 'https://graph.microsoft.com/beta/reports/authenticationMethods/userRegistrationDetails?$select=' +
+        [uri]::EscapeDataString(($registrationProperties -join ','))
+    $registrationRows = @(Get-GraphCollectionWithProgress `
+        -Uri $registrationUri `
+        -Activity "Retrieving MFA registration report")
+}
 # Index registration records once so each user can be joined in constant time.
 $registrationById = @{}
 foreach ($registration in $registrationRows) {
@@ -485,51 +602,59 @@ finally {
     }
 }
 
-# Retrieve tenant-wide successful sign-in counts for each supported activity period.
+# Retrieve successful sign-in counts when the API can honor the report scope.
 $signInSummaries = [ordered]@{}
-foreach ($period in @("d7", "d30")) {
-    $summaryUri = "https://graph.microsoft.com/beta/reports/authenticationMethods/userSignInsByAuthMethodSummary(period='$period')"
-    Write-Host "Retrieving $period sign-in method summary..." -ForegroundColor Cyan
-    $summaryRows = @(Get-GraphCollectionWithProgress `
-        -Uri $summaryUri `
-        -Activity "Retrieving $period sign-in method summary")
-    $summaryCountsByMethod = @{}
+if ($normalizedGroupId) {
+    $signInSummaries["d7"] = @()
+    $signInSummaries["d30"] = @()
+    Write-Warning "Group-scoped reports omit sign-in summaries because Microsoft Graph only provides tenant-wide totals for this report."
+}
+else {
+    foreach ($period in @("d7", "d30")) {
+        $summaryUri = "https://graph.microsoft.com/beta/reports/authenticationMethods/userSignInsByAuthMethodSummary(period='$period')"
+        Write-Host "Retrieving $period sign-in method summary..." -ForegroundColor Cyan
+        $summaryRows = @(Get-GraphCollectionWithProgress `
+            -Uri $summaryUri `
+            -Activity "Retrieving $period sign-in method summary")
+        $summaryCountsByMethod = @{}
 
-    foreach ($summaryRow in $summaryRows) {
-        $rawMethod = [string](Get-GraphProperty $summaryRow "AuthenticationMethod")
-        $countValue = Get-GraphProperty $summaryRow "SuccessActivityCount"
-        if (-not $rawMethod -or $null -eq $countValue) {
-            throw "Microsoft Graph returned a sign-in summary row without an authentication method or success count."
-        }
+        foreach ($summaryRow in $summaryRows) {
+            $rawMethod = [string](Get-GraphProperty $summaryRow "AuthenticationMethod")
+            $countValue = Get-GraphProperty $summaryRow "SuccessActivityCount"
+            if (-not $rawMethod -or $null -eq $countValue) {
+                throw "Microsoft Graph returned a sign-in summary row without an authentication method or success count."
+            }
 
-        $methodKey = $rawMethod -replace "[^a-zA-Z0-9]", ""
-        if ($methodKey -ieq "password" -or $methodKey -ieq "temporaryaccesspass") {
-            continue
-        }
+            $methodKey = $rawMethod -replace "[^a-zA-Z0-9]", ""
+            if ($methodKey -ieq "password" -or $methodKey -ieq "temporaryaccesspass") {
+                continue
+            }
 
-        $method = ConvertTo-ReportMethod $rawMethod
-        $count = [long]$countValue
-        if ($summaryCountsByMethod.ContainsKey($method)) {
-            $summaryCountsByMethod[$method] += $count
-        }
-        else {
-            $summaryCountsByMethod[$method] = $count
-        }
-    }
-
-    $signInSummaries[$period] = @(
-        foreach ($method in $summaryCountsByMethod.Keys) {
-            [pscustomobject]@{
-                method = $method
-                count  = $summaryCountsByMethod[$method]
+            $method = ConvertTo-ReportMethod $rawMethod
+            $count = [long]$countValue
+            if ($summaryCountsByMethod.ContainsKey($method)) {
+                $summaryCountsByMethod[$method] += $count
+            }
+            else {
+                $summaryCountsByMethod[$method] = $count
             }
         }
-    )
+
+        $signInSummaries[$period] = @(
+            foreach ($method in $summaryCountsByMethod.Keys) {
+                [pscustomobject]@{
+                    method = $method
+                    count  = $summaryCountsByMethod[$method]
+                }
+            }
+        )
+    }
 }
 
 # Serialize the data once for embedding in the HTML; escape markup characters for safe script-tag content.
 $reportData = [pscustomobject]@{
     generatedAt = [DateTimeOffset]::Now.ToString("o")
+    groupId = $normalizedGroupId
     signInSummaries = $signInSummaries
     lastUsedMethodDataCollected = $CollectPerUserLastUsedSignInMethod
     users = @($reportUsers.ToArray())
@@ -1170,12 +1295,17 @@ $html = @'
         .filter(([,count]) => Number.isFinite(count) && count > 0)
         .sort((a,b) => b[1] - a[1]);
       const maxSignIn = Math.max(1,...signInStats.map(([,count]) => count));
-      document.getElementById("signinRange").textContent = `${days}-day tenant-wide summary`;
-      document.getElementById("signinDescription").textContent =
-        "Successful sign-in counts by authentication method across the tenant, excluding Password and Temporary Access Pass; user filters do not change these totals.";
+      document.getElementById("signinRange").textContent = DATA.groupId
+        ? "Unavailable for group scope"
+        : `${days}-day tenant-wide summary`;
+      document.getElementById("signinDescription").textContent = DATA.groupId
+        ? "Sign-in summaries are omitted because Microsoft Graph only provides tenant-wide counts; the tenant-wide summary was not queried."
+        : "Successful sign-in counts by authentication method across the tenant, excluding Password and Temporary Access Pass; user filters do not change these totals.";
       document.getElementById("signinChart").innerHTML = signInStats.length ? signInStats.map(([method,item]) =>
         `<div class="signin-row"><span class="method-name">${escapeHtml(method)}</span><div class="bar-track"><div class="bar-fill ${method === "Passkey" || method === "FIDO2 security key" ? "success" : method === "SMS" || method.startsWith("Voice") ? "warning" : ""}" style="width:${width(item,maxSignIn)}"></div></div><span class="signin-count">${item.toLocaleString()} successful sign-ins</span></div>`
-      ).join("") : `<div class="empty">No successful sign-in methods reported for the selected ${days}-day period.</div>`;
+      ).join("") : `<div class="empty">${DATA.groupId
+        ? "Group-scoped sign-in counts are not available."
+        : `No successful sign-in methods reported for the selected ${days}-day period.`}</div>`;
 
       const displayUsers = filtered;
       document.getElementById("userRows").innerHTML = displayUsers.length ? displayUsers.map(user => {
@@ -1197,7 +1327,9 @@ $html = @'
         </tr>`;
       }).join("") : `<tr><td class="empty" colspan="11">No users match the selected filters.</td></tr>`;
       document.getElementById("rowCount").textContent = `Showing ${displayUsers.length.toLocaleString()} users`;
-      document.getElementById("rangeFooter").textContent = `Sign-in summary period: last ${days} days`;
+      document.getElementById("rangeFooter").textContent = DATA.groupId
+        ? `Group-scoped report: ${DATA.groupId}`
+        : `Sign-in summary period: last ${days} days`;
     }
 
     document.getElementById("generatedAt").textContent = new Date(DATA.generatedAt).toLocaleString();
@@ -1248,5 +1380,5 @@ $lastUsedMethodSummary = if ($CollectPerUserLastUsedSignInMethod) {
 else {
     "per-user last-used sign-in method data: not collected"
 }
-Write-Host "Users included: $($reportUsers.Count); authentication registration records: $($registrationRows.Count); $lastUsedMethodSummary; summary periods: 7 and 30 days."
+Write-Host "Users included: $($reportUsers.Count); authentication registration records: $($registrationRows.Count); $lastUsedMethodSummary; group scope: $(if ($normalizedGroupId) { $normalizedGroupId } else { 'all enabled users' }); summary periods: $(if ($normalizedGroupId) { 'omitted' } else { '7 and 30 days' })."
 Write-Warning "The report contains employee data. Protect the HTML file and share it only with authorized recipients."
