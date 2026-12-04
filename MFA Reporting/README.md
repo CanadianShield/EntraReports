@@ -1,6 +1,6 @@
 ## Generate MFA Security Report
 
-Creates a standalone HTML report of enabled Microsoft Entra users, their MFA registrations, and (for all-user reports) tenant-wide successful sign-in counts by authentication method. An optional group scope limits user data to enabled users in the selected group, including nested groups. Per-user last-used MFA method data is optional.
+Creates a standalone HTML report of enabled Microsoft Entra users, their MFA registrations and SSPR capability, and (for all-user reports) tenant-wide successful sign-in counts by authentication method. An optional group scope limits user data to enabled users in the selected group, including nested groups. Per-user last-used MFA method data is optional.
 
 The company, office location, and department dropdowns support multiple selections with checkboxes. When per-user last-used method collection is enabled, its dropdown also supports multiple selections. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included. User-based charts, summaries, the table, and CSV export respond to these filters. The Passkeys & phone factors section includes a filtered count by last-used method; tenant-wide sign-in totals remain unchanged by user filters.
 

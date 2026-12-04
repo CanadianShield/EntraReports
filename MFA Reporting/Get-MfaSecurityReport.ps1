@@ -333,6 +333,7 @@ $registrationProperties = @(
     "userDisplayName",
     "isMfaRegistered",
     "isMfaCapable",
+    "isSsprCapable",
     "methodsRegistered"
 )
 $hiddenRegistrationMethods = @("Email OTP", "Security questions")
@@ -479,6 +480,11 @@ foreach ($user in $selectedUsers) {
     if ($null -ne $mfaRegisteredValue) {
         $mfaRegistered = $mfaRegisteredValue -eq $true
     }
+    $ssprCapable = $null
+    $ssprCapableValue = Get-GraphProperty $registration "IsSsprCapable"
+    if ($null -ne $ssprCapableValue) {
+        $ssprCapable = $ssprCapableValue -eq $true
+    }
     $hasPasskey = @($methods | Where-Object { $_.StartsWith("Passkey:", [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
 
     $accountEnabledValue = Get-GraphProperty $user "AccountEnabled"
@@ -505,6 +511,7 @@ foreach ($user in $selectedUsers) {
         accountEnabled     = $accountEnabled
         mfaCapable         = $mfaCapable
         mfaRegistered      = $mfaRegistered
+        ssprCapable        = $ssprCapable
         methods            = @($methods.ToArray())
         hasPasskey         = $hasPasskey
         lastUsedMfaMethod  = $null
@@ -940,7 +947,7 @@ $html = @'
         <table>
           <thead><tr>
             <th>User</th><th>User type</th><th>Company</th><th>Job title</th><th>Department</th>
-            <th>Office</th><th>Employee type</th><th>MFA status</th><th>Registered factors</th>
+            <th>Office</th><th>Employee type</th><th>MFA status</th><th>SSPR capable</th><th>Registered factors</th>
             <th>Passkey</th><th>Last used sign-in method</th>
           </tr></thead>
           <tbody id="userRows"></tbody>
@@ -1189,12 +1196,13 @@ $html = @'
       const users = getFilteredUsers();
       const headers = [
         "Display name", "User principal name", "User type", "Account", "Company", "Job title",
-        "Department", "Office location", "Employee type", "MFA status", "Registered factors",
+        "Department", "Office location", "Employee type", "MFA status", "SSPR capable", "Registered factors",
         "Passkey", "Last used sign-in method"
       ];
       const rows = users.map(user => {
         const account = user.accountEnabled === null ? "Unknown" : user.accountEnabled ? "Enabled" : "Disabled";
         const mfaStatus = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
+        const ssprCapable = user.ssprCapable === true ? "Yes" : user.ssprCapable === false ? "No" : "Not reported";
         const lastUsedMethod = !hasLastUsedMethodData
           ? "Not collected"
           : user.lastUsedMfaMethod
@@ -1211,6 +1219,7 @@ $html = @'
           user.officeLocation,
           user.employeeType,
           mfaStatus,
+          ssprCapable,
           (user.methods || []).join("; "),
           user.hasPasskey ? "Yes" : "No",
           lastUsedMethod
@@ -1311,6 +1320,7 @@ $html = @'
       document.getElementById("userRows").innerHTML = displayUsers.length ? displayUsers.map(user => {
         const factors = user.methods?.length ? `<div class="chips">${user.methods.map(method => `<span class="chip ${PASSKEY_METHODS.has(method) ? "passkey" : ""}">${escapeHtml(method)}</span>`).join("")}</div>` : `<span class="secondary">${user.mfaCapable === null ? "Not reported" : "No factors listed"}</span>`;
         const mfaLabel = user.mfaRegistered === true ? "Registered" : user.mfaRegistered === false ? "Not registered" : "Not reported";
+        const ssprCapableLabel = user.ssprCapable === true ? "Yes" : user.ssprCapable === false ? "No" : "Not reported";
         const passkeyLabel = user.mfaCapable === null ? "Unknown" : (user.hasPasskey ? "Yes" : "No");
         const lastUsedText = !hasLastUsedMethodData
           ? `<span class="secondary">Not collected</span>`
@@ -1322,10 +1332,10 @@ $html = @'
           <td>${escapeHtml(user.userType || "Unknown")}</td><td>${escapeHtml(user.company || "—")}</td>
           <td>${escapeHtml(user.jobTitle || "—")}</td><td>${escapeHtml(user.department || "—")}</td>
           <td>${escapeHtml(user.officeLocation || "—")}</td><td>${escapeHtml(user.employeeType || "—")}</td>
-          <td>${status(user.mfaRegistered === true, mfaLabel)}</td><td>${factors}</td>
+          <td>${status(user.mfaRegistered === true, mfaLabel)}</td><td>${status(user.ssprCapable === true, ssprCapableLabel)}</td><td>${factors}</td>
           <td>${status(user.hasPasskey, passkeyLabel)}</td><td>${lastUsedText}</td>
         </tr>`;
-      }).join("") : `<tr><td class="empty" colspan="11">No users match the selected filters.</td></tr>`;
+      }).join("") : `<tr><td class="empty" colspan="12">No users match the selected filters.</td></tr>`;
       document.getElementById("rowCount").textContent = `Showing ${displayUsers.length.toLocaleString()} users`;
       document.getElementById("rangeFooter").textContent = DATA.groupId
         ? `Group-scoped report: ${DATA.groupId}`
