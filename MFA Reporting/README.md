@@ -2,7 +2,7 @@
 
 Creates a standalone HTML report of enabled Microsoft Entra users, their MFA registrations and SSPR capability, and (for all-user reports) tenant-wide successful sign-in counts by authentication method. An optional group scope limits user data to enabled users in the selected group, including nested groups. Per-user last-used MFA method data is optional.
 
-The company, office location, and department dropdowns support multiple selections with checkboxes. When per-user last-used method collection is enabled, its dropdown also supports multiple selections. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included. User-based charts, summaries, the table, and CSV export respond to these filters. The Passkeys & phone factors section includes a filtered count by last-used method; tenant-wide sign-in totals remain unchanged by user filters.
+The company, office location, and department dropdowns support multiple selections with checkboxes. You can also choose up to three additional scalar Entra user attributes when prompted; each is added as a multi-select filter using the report label you provide. When per-user last-used method collection is enabled, its dropdown also supports multiple selections. Use **Select all** or **Clear** in a dropdown; with no options checked, all values are included. User-based charts, summaries, the table, and CSV export respond to these filters. The Passkeys & phone factors section includes a filtered count by last-used method; tenant-wide sign-in totals remain unchanged by user filters.
 
 ## Requirements
 
@@ -20,6 +20,8 @@ From this folder, run:
 ```
 
 The script asks whether to collect per-user last-used sign-in methods. Press **Enter** to skip collection (the default). Collecting this data makes authentication-method requests for every enabled user and may take a very long time in large tenants.
+
+The script also asks whether to include up to three additional Entra user attributes as report filters. Enter the Graph user attribute name (for example, `employeeType`) and the label to display in the report. Press **Enter** at the initial prompt to skip. These attributes are included in the retrieved user profiles and appear as multi-select filters in the report.
 
 When `-GroupId` is omitted, the script prompts for an Entra group object ID. Press **Enter** at that prompt to include all enabled users. To pass a group directly:
 

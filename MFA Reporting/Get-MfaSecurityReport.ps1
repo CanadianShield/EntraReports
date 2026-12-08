@@ -8,6 +8,8 @@ Microsoft Graph, joins the records by user ID, and writes a self-contained HTML
 report. Optionally limits user data to members of an Entra group. The report
 includes filters, registration summaries, successful sign-in counts when
 available, optional per-user last-used MFA methods, and CSV export.
+The script can also collect up to three additional user attributes and add
+multi-select filters for them to the report.
 
 .PARAMETER OutputPath
 Full path for the generated HTML file. Defaults to Mfa-Security-Report.html in
@@ -91,6 +93,58 @@ if (-not $PSBoundParameters.ContainsKey("CollectPerUserLastUsedSignInMethod")) {
 }
 elseif ($CollectPerUserLastUsedSignInMethod) {
     Write-Warning "Collecting per-user last-used sign-in methods may take a really long time."
+}
+
+$additionalAttributes = [System.Collections.Generic.List[object]]::new()
+$includeAdditionalAttributesResponse = $null
+while ($includeAdditionalAttributesResponse -notin @("y", "yes", "n", "no", "")) {
+    $includeAdditionalAttributesResponse = (Read-Host "Include up to 3 additional Entra user attributes as report filters? [y/N]").Trim().ToLowerInvariant()
+    if ($includeAdditionalAttributesResponse -notin @("y", "yes", "n", "no", "")) {
+        Write-Warning "Enter Y or N, or press Enter to skip additional attributes."
+    }
+}
+
+if ($includeAdditionalAttributesResponse -in @("y", "yes")) {
+    for ($attributeIndex = 1; $attributeIndex -le 3; $attributeIndex++) {
+        $propertyName = (Read-Host "Enter the Entra user attribute name (for example, employeeType)").Trim()
+        if ($propertyName -notmatch '^[A-Za-z][A-Za-z0-9_]*$') {
+            throw "The Entra attribute name '$propertyName' is invalid. Use a simple Graph user attribute name containing only letters, numbers, and underscores."
+        }
+        if (@("id", "userPrincipalName", "displayName", "companyName", "department", "jobTitle", "officeLocation", "userType", "employeeType", "accountEnabled") -contains $propertyName -or
+            @($additionalAttributes | Where-Object { $_.PropertyName -ieq $propertyName }).Count -gt 0) {
+            throw "The Entra attribute '$propertyName' is already included or has already been added."
+        }
+
+        $reportLabel = (Read-Host "Enter the label to use for '$propertyName' in the report").Trim()
+        if ([string]::IsNullOrWhiteSpace($reportLabel)) {
+            throw "The report label for '$propertyName' cannot be empty."
+        }
+        if (@($additionalAttributes | Where-Object { $_.Label -ieq $reportLabel }).Count -gt 0) {
+            throw "The report label '$reportLabel' has already been used for another additional attribute."
+        }
+
+        $additionalAttributes.Add([pscustomobject]@{
+            Key          = "customAttribute$attributeIndex"
+            FilterId     = "additionalAttributeFilter$attributeIndex"
+            PropertyName = $propertyName
+            Label        = $reportLabel
+        })
+
+        if ($attributeIndex -eq 3) {
+            break
+        }
+
+        $addAnotherResponse = $null
+        while ($addAnotherResponse -notin @("y", "yes", "n", "no", "")) {
+            $addAnotherResponse = (Read-Host "Add another attribute? [y/N]").Trim().ToLowerInvariant()
+            if ($addAnotherResponse -notin @("y", "yes", "n", "no", "")) {
+                Write-Warning "Enter Y or N, or press Enter to finish adding attributes."
+            }
+        }
+        if ($addAnotherResponse -notin @("y", "yes")) {
+            break
+        }
+    }
 }
 
 function Get-GraphProperty {
@@ -327,6 +381,7 @@ $userProperties = @(
     "employeeType",
     "accountEnabled"
 )
+$userProperties += @($additionalAttributes | ForEach-Object { $_.PropertyName })
 $registrationProperties = @(
     "id",
     "userPrincipalName",
@@ -486,6 +541,10 @@ foreach ($user in $selectedUsers) {
         $ssprCapable = $ssprCapableValue -eq $true
     }
     $hasPasskey = @($methods | Where-Object { $_.StartsWith("Passkey:", [System.StringComparison]::OrdinalIgnoreCase) }).Count -gt 0
+    $customAttributeValues = [ordered]@{}
+    foreach ($attribute in $additionalAttributes) {
+        $customAttributeValues[$attribute.Key] = [string](Get-GraphProperty $user $attribute.PropertyName)
+    }
 
     $accountEnabledValue = Get-GraphProperty $user "AccountEnabled"
     $accountEnabled = $null
@@ -516,6 +575,7 @@ foreach ($user in $selectedUsers) {
         hasPasskey         = $hasPasskey
         lastUsedMfaMethod  = $null
         lastUsedDateTime   = $null
+        customAttributes   = $customAttributeValues
     }
     $reportUsers.Add($reportUser)
 }
@@ -664,6 +724,13 @@ $reportData = [pscustomobject]@{
     groupId = $normalizedGroupId
     signInSummaries = $signInSummaries
     lastUsedMethodDataCollected = $CollectPerUserLastUsedSignInMethod
+    additionalAttributes = @($additionalAttributes | ForEach-Object {
+        [pscustomobject]@{
+            key      = $_.Key
+            filterId = $_.FilterId
+            label    = $_.Label
+        }
+    })
     users = @($reportUsers.ToArray())
 }
 $json = ConvertTo-Json -InputObject $reportData -Depth 8 -Compress
@@ -760,6 +827,7 @@ $html = @'
     .filter-group > summary { color: var(--cp-accent); cursor: pointer; font-size: 12px; font-weight: 750; }
     .filter-group[open] > summary { margin-bottom: 9px; }
     .filter-group-content { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-top: 9px; border-top: 1px solid var(--cp-border); }
+    .additional-attribute-filters { display: contents; }
     select, input[type="search"] { min-width: 145px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); padding: 8px 10px; }
     .multi-filter { position: relative; min-width: 175px; }
     .multi-filter summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 37px; padding: 8px 10px; border: 1px solid var(--cp-border); border-radius: .625rem; background: var(--cp-bg-elevated); color: var(--cp-text); cursor: pointer; list-style: none; }
@@ -891,6 +959,7 @@ $html = @'
       <div class="filter"><span class="filter-label">Company</span><details class="multi-filter" id="companyFilter"><summary id="companyFilterSummary" data-filter-name="Company" aria-label="Company: All companies">All companies</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="companyFilterOptions"></div></div></details></div>
       <div class="filter"><span class="filter-label">Office location</span><details class="multi-filter" id="officeFilter"><summary id="officeFilterSummary" data-filter-name="Office location" aria-label="Office location: All offices">All offices</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="officeFilterOptions"></div></div></details></div>
       <div class="filter"><span class="filter-label">Department</span><details class="multi-filter" id="departmentFilter"><summary id="departmentFilterSummary" data-filter-name="Department" aria-label="Department: All departments">All departments</summary><div class="multi-filter-panel"><div class="multi-filter-actions"><button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button></div><div class="multi-filter-options" id="departmentFilterOptions"></div></div></details></div>
+      <div id="additionalAttributeFilters" class="additional-attribute-filters"></div>
       <label class="toggle"><input id="includeNonCapableFilter" type="checkbox"> <span>Include non-MFA-capable users</span></label>
       <button id="clearFiltersButton" class="clear-filters-button" type="button">Clear all filters</button>
       <details class="filter-group">
@@ -1033,9 +1102,9 @@ $html = @'
       return Array.from(document.querySelectorAll(`#${id}Options input:checked`));
     }
 
-    function populateMultiFilter(id, property, blankLabel, allLabel) {
+    function populateMultiFilter(id, getValue, blankLabel, allLabel) {
       const options = document.getElementById(`${id}Options`);
-      distinct(DATA.users.map(user => user[property]).filter(value => String(value ?? "").trim().length > 0)).forEach(value => {
+      distinct(DATA.users.map(getValue).filter(value => String(value ?? "").trim().length > 0)).forEach(value => {
         const label = document.createElement("label");
         label.className = "multi-filter-option";
         const input = document.createElement("input");
@@ -1121,6 +1190,8 @@ $html = @'
       const officeOptions = getSelectedFilterOptions("officeFilter");
       const departmentOptions = getSelectedFilterOptions("departmentFilter");
       const lastUsedMethodOptions = getSelectedFilterOptions("lastUsedMethodFilter");
+      const additionalAttributeMatches = user => DATA.additionalAttributes.every(attribute =>
+        matchesSelectedOptions(user.customAttributes?.[attribute.key], getSelectedFilterOptions(attribute.filterId)));
       const search = document.getElementById("searchBox").value.trim().toLowerCase();
       const telephonyOnly = document.getElementById("telephonyOnlyFilter").checked;
       const telephonyAndOtherNonPlatform = document.getElementById("telephonyAndOtherNonPlatformFilter").checked;
@@ -1137,6 +1208,7 @@ $html = @'
         const officeMatch = matchesSelectedOptions(user.officeLocation, officeOptions);
         const departmentMatch = matchesSelectedOptions(user.department, departmentOptions);
         const lastUsedMethodMatch = matchesSelectedOptions(user.lastUsedMfaMethod, lastUsedMethodOptions);
+        const customAttributesMatch = additionalAttributeMatches(user);
         const employmentMatch = companyMatch && officeMatch && departmentMatch;
         const telephonyOnlyMatch = !telephonyOnly || (methods.length > 0 && methods.every(method => REGISTERED_PHONE_METHODS.has(method)));
         const telephonyAndOtherNonPlatformMatch = !telephonyAndOtherNonPlatform ||
@@ -1153,7 +1225,7 @@ $html = @'
         const searchable = [user.displayName,user.userPrincipalName,user.company,user.department,user.jobTitle,user.officeLocation,user.employeeType,user.userType,user.lastUsedMfaMethod,...methods].join(" ").toLowerCase();
         return capabilityMatch && accountMatch && employmentMatch && telephonyOnlyMatch &&
           telephonyAndOtherNonPlatformMatch && telephonyAndPlatformMethodsMatch && softwareOathMatch && platformCredentialOnlyMatch &&
-          employeeAttributesWithoutMfaMethodsMatch && lastUsedMethodMatch && searchable.includes(search);
+          employeeAttributesWithoutMfaMethodsMatch && lastUsedMethodMatch && customAttributesMatch && searchable.includes(search);
       }).sort(compareDisplayName);
     }
 
@@ -1163,6 +1235,7 @@ $html = @'
       clearMultiFilter("officeFilter", "All offices");
       clearMultiFilter("departmentFilter", "All departments");
       clearMultiFilter("lastUsedMethodFilter", "All last-used methods");
+      DATA.additionalAttributes.forEach(attribute => clearMultiFilter(attribute.filterId, `All ${attribute.label}`));
 
       document.getElementById("includeNonCapableFilter").checked = false;
       [
@@ -1350,11 +1423,46 @@ $html = @'
       notice.textContent = "Per-user last-used sign-in method data was not collected. The table shows “Not collected,” and the per-user method filter and breakdown are unavailable. Rerun with -CollectPerUserLastUsedSignInMethod $true to include this data.";
       document.getElementById("lastUsedMethodFilter").closest(".filter-group").hidden = true;
     }
-    populateMultiFilter("companyFilter","company","No company info","All companies");
-    populateMultiFilter("officeFilter","officeLocation","No office location","All offices");
-    populateMultiFilter("departmentFilter","department","No department","All departments");
+    populateMultiFilter("companyFilter",user => user.company,"No company info","All companies");
+    populateMultiFilter("officeFilter",user => user.officeLocation,"No office location","All offices");
+    populateMultiFilter("departmentFilter",user => user.department,"No department","All departments");
+    const additionalAttributeFilters = document.getElementById("additionalAttributeFilters");
+    DATA.additionalAttributes.forEach(attribute => {
+      const filter = document.createElement("div");
+      filter.className = "filter";
+      const label = document.createElement("span");
+      label.className = "filter-label";
+      label.textContent = attribute.label;
+      const allLabel = `All ${attribute.label}`;
+      const dropdown = document.createElement("details");
+      dropdown.className = "multi-filter";
+      dropdown.id = attribute.filterId;
+      const summary = document.createElement("summary");
+      summary.id = `${attribute.filterId}Summary`;
+      summary.dataset.filterName = attribute.label;
+      summary.textContent = allLabel;
+      summary.setAttribute("aria-label", `${attribute.label}: ${allLabel}`);
+      const panel = document.createElement("div");
+      panel.className = "multi-filter-panel";
+      const actions = document.createElement("div");
+      actions.className = "multi-filter-actions";
+      actions.innerHTML = '<button type="button" data-select-all>Select all</button><button type="button" data-clear-selection>Clear</button>';
+      const options = document.createElement("div");
+      options.className = "multi-filter-options";
+      options.id = `${attribute.filterId}Options`;
+      panel.append(actions, options);
+      dropdown.append(summary, panel);
+      filter.append(label, dropdown);
+      additionalAttributeFilters.append(filter);
+      populateMultiFilter(
+        attribute.filterId,
+        user => user.customAttributes?.[attribute.key],
+        "No value",
+        allLabel
+      );
+    });
     if (hasLastUsedMethodData) {
-      populateMultiFilter("lastUsedMethodFilter","lastUsedMfaMethod","No last-used method reported","All last-used methods");
+      populateMultiFilter("lastUsedMethodFilter",user => user.lastUsedMfaMethod,"No last-used method reported","All last-used methods");
     }
     document.addEventListener("click", closeMultiFiltersOnOutsideClick);
     document.addEventListener("keydown", closeMultiFilterOnEscape);
